@@ -11,8 +11,26 @@ import { siteDiscoverability } from "@/lib/discoverability";
 import { getSections } from "@/lib/public-data";
 import { SITE } from "@/lib/site";
 
+function databaseFailure(error: unknown) {
+  const message = error instanceof Error ? error.message : "The database query failed.";
+  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***").slice(0, 300);
+}
+
 export default async function SiteShell({ children }: { children: React.ReactNode }) {
-  const sections = await getSections();
+  let sections;
+  try {
+    sections = await getSections();
+  } catch (error) {
+    const message = databaseFailure(error);
+    console.error("Database query failed", message);
+    return (
+      <main className="listing">
+        <p className="error-kicker">Something went wrong</p>
+        <h1 className="page-title">We couldn’t load this page.</h1>
+        <p className="muted">{message}</p>
+      </main>
+    );
+  }
   const today = new Date().toLocaleDateString("en-GB", {
     weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
   });

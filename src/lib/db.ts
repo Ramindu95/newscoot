@@ -1,4 +1,5 @@
-import { Client, Pool, type QueryResult, type QueryResultRow } from "pg";
+import { Client, Pool, type ClientConfig, type QueryResult, type QueryResultRow } from "pg";
+import "pg-cloudflare";
 
 type HyperdriveBinding = { connectionString?: string };
 type WorkerEnv = { HYPERDRIVE?: HyperdriveBinding; DATABASE_URL?: string };
@@ -46,6 +47,19 @@ export function databaseSsl(connectionString: string): { rejectUnauthorized: fal
   return supabaseConnection(connectionString) ? { rejectUnauthorized: false } : undefined;
 }
 
+function pgClientConfig(connectionString: string): ClientConfig {
+  const normalized = databaseConnectionString(connectionString);
+  const connection = normalized
+    .replace(/([?&])sslmode=[^&]*/g, "$1")
+    .replace(/([?&])uselibpqcompat=[^&]*/g, "$1")
+    .replace(/\?&/g, "?")
+    .replace(/[?&]$/g, "");
+  return {
+    connectionString: connection,
+    ssl: databaseSsl(normalized),
+  };
+}
+
 function onCloudflareWorkers() {
   return globalThis.navigator?.userAgent === "Cloudflare-Workers";
 }
@@ -75,11 +89,10 @@ function getPool(connectionString: string): Pool {
     void globalForDatabase.newscootPool?.end().catch(() => undefined);
     globalForDatabase.newscootPoolUrl = connectionString;
     globalForDatabase.newscootPool = new Pool({
-      connectionString: databaseConnectionString(connectionString),
+      ...pgClientConfig(connectionString),
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
-      ssl: databaseSsl(connectionString),
       application_name: "newscoot",
     });
     globalForDatabase.newscootPool.on("error", (error) => {
@@ -94,10 +107,7 @@ async function queryWithClient<Row extends QueryResultRow>(
   text: string,
   values: readonly unknown[],
 ): Promise<QueryResult<Row>> {
-  const client = new Client({
-    connectionString: databaseConnectionString(connectionString),
-    ssl: databaseSsl(connectionString),
-  });
+  const client = new Client(pgClientConfig(connectionString));
   await client.connect();
   try {
     return await client.query<Row>(text, [...values]);
