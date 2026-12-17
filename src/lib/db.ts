@@ -47,17 +47,26 @@ export function databaseSsl(connectionString: string): { rejectUnauthorized: fal
   return supabaseConnection(connectionString) ? { rejectUnauthorized: false } : undefined;
 }
 
-function pgClientConfig(connectionString: string): ClientConfig {
-  const normalized = databaseConnectionString(connectionString);
-  const connection = normalized
+function stripSslMode(connectionString: string) {
+  return connectionString
     .replace(/([?&])sslmode=[^&]*/g, "$1")
     .replace(/([?&])uselibpqcompat=[^&]*/g, "$1")
     .replace(/\?&/g, "?")
     .replace(/[?&]$/g, "");
-  return {
-    connectionString: connection,
-    ssl: databaseSsl(normalized),
-  };
+}
+
+function hyperdriveConnection(connectionString: string) {
+  return connectionString.includes("hyperdrive.local");
+}
+
+export function databaseClientConfig(connectionString: string, runtime: "node" | "worker"): ClientConfig {
+  const normalized = databaseConnectionString(connectionString);
+  const connection = stripSslMode(normalized);
+  if (hyperdriveConnection(connection)) return { connectionString: connection };
+  if (runtime === "worker") {
+    return { connectionString: connection, ssl: supabaseConnection(normalized) ? true : undefined };
+  }
+  return { connectionString: connection, ssl: databaseSsl(normalized) };
 }
 
 function onCloudflareWorkers() {
@@ -70,7 +79,7 @@ async function workerDatabaseUrl(): Promise<string | undefined> {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { env } = await getCloudflareContext({ async: true });
     const bindings = env as WorkerEnv;
-    return bindings.DATABASE_URL || bindings.HYPERDRIVE?.connectionString || process.env.DATABASE_URL;
+    return bindings.HYPERDRIVE?.connectionString || bindings.DATABASE_URL || process.env.DATABASE_URL;
   } catch (error) {
     console.error("Cloudflare database binding was not available", error instanceof Error ? error.message : "unknown error");
     return process.env.DATABASE_URL;
@@ -84,12 +93,34 @@ function requireDatabaseUrl(connectionString: string | undefined): string {
   return connectionString;
 }
 
+const workerTlsPatched = Symbol.for("newscoot.pg.startTls");
+
+async function limitWorkerTlsOptions() {
+  if (!onCloudflareWorkers()) return;
+  const sockets = (await import("pg-cloudflare")) as {
+    CloudflareSocket?: {
+      prototype: {
+        startTls: (this: unknown, options?: { expectedServerHostname?: string }) => void;
+      } & Record<symbol, boolean | undefined>;
+    };
+  };
+  const prototype = sockets.CloudflareSocket?.prototype;
+  if (!prototype || prototype[workerTlsPatched]) return;
+  const startTls = prototype.startTls;
+  prototype.startTls = function (options) {
+    const record = options as { servername?: unknown; host?: unknown } | undefined;
+    const hostname = typeof record?.servername === "string" ? record.servername : typeof record?.host === "string" ? record.host : undefined;
+    return startTls.call(this, hostname ? { expectedServerHostname: hostname } : {});
+  };
+  prototype[workerTlsPatched] = true;
+}
+
 function getPool(connectionString: string): Pool {
   if (!globalForDatabase.newscootPool || globalForDatabase.newscootPoolUrl !== connectionString) {
     void globalForDatabase.newscootPool?.end().catch(() => undefined);
     globalForDatabase.newscootPoolUrl = connectionString;
     globalForDatabase.newscootPool = new Pool({
-      ...pgClientConfig(connectionString),
+      ...databaseClientConfig(connectionString, "node"),
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
@@ -107,7 +138,8 @@ async function queryWithClient<Row extends QueryResultRow>(
   text: string,
   values: readonly unknown[],
 ): Promise<QueryResult<Row>> {
-  const client = new Client(pgClientConfig(connectionString));
+  await limitWorkerTlsOptions();
+  const client = new Client(databaseClientConfig(connectionString, "worker"));
   await client.connect();
   try {
     return await client.query<Row>(text, [...values]);
