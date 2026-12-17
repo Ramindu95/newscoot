@@ -17,6 +17,7 @@ if (process.env.NODE_ENV === "production") {
 const nextConfig = {
   poweredByHeader: false,
   images: {
+    qualities: [70],
     localPatterns: [{ pathname: "/api/media/**" }],
   },
   async headers() {
