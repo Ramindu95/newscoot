@@ -1,7 +1,7 @@
 import { loadEnvConfig } from "@next/env";
 import bcrypt from "bcryptjs";
 import { Pool } from "pg";
-import { databaseSsl } from "../src/lib/db";
+import { databaseConnectionString, databaseSsl } from "../src/lib/db";
 
 loadEnvConfig(process.cwd());
 
@@ -18,7 +18,7 @@ if (!password || Buffer.byteLength(password, "utf8") < 12 || Buffer.byteLength(p
 const databaseUrl = connectionString;
 
 async function createAdmin(adminPassword: string) {
-  const pool = new Pool({ connectionString: databaseUrl, ssl: databaseSsl(databaseUrl), application_name: "newscoot-admin-bootstrap" });
+  const pool = new Pool({ connectionString: databaseConnectionString(databaseUrl), ssl: databaseSsl(databaseUrl), application_name: "newscoot-admin-bootstrap" });
   try {
     const passwordHash = await bcrypt.hash(adminPassword, 12);
     const result = await pool.query(

@@ -1,7 +1,7 @@
 import { loadEnvConfig } from "@next/env";
 import { readdir, readFile } from "node:fs/promises";
 import { Pool } from "pg";
-import { databaseSsl } from "../src/lib/db";
+import { databaseConnectionString, databaseSsl } from "../src/lib/db";
 
 loadEnvConfig(process.cwd());
 
@@ -12,7 +12,7 @@ if (!connectionString) {
 const databaseUrl = connectionString;
 
 async function runMigration() {
-  const pool = new Pool({ connectionString: databaseUrl, ssl: databaseSsl(databaseUrl), application_name: "newscoot-migrations" });
+  const pool = new Pool({ connectionString: databaseConnectionString(databaseUrl), ssl: databaseSsl(databaseUrl), application_name: "newscoot-migrations" });
   const client = await pool.connect();
   let transactionOpen = false;
   let lockAcquired = false;

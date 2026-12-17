@@ -8,10 +8,21 @@ const globalForDatabase = globalThis as typeof globalThis & {
   newscootPoolUrl?: string;
 };
 
+function supabaseConnection(connectionString: string) {
+  return connectionString.includes("supabase.co") || connectionString.includes("supabase.com");
+}
+
+export function databaseConnectionString(connectionString: string): string {
+  if (!supabaseConnection(connectionString)) return connectionString;
+  if (/[?&]sslmode=/.test(connectionString)) {
+    return connectionString.replace(/([?&])sslmode=[^&]*/g, "$1sslmode=no-verify");
+  }
+  const joiner = connectionString.includes("?") ? "&" : "?";
+  return `${connectionString}${joiner}sslmode=no-verify`;
+}
+
 export function databaseSsl(connectionString: string): { rejectUnauthorized: false } | undefined {
-  return connectionString.includes("supabase.co") || connectionString.includes("supabase.com")
-    ? { rejectUnauthorized: false }
-    : undefined;
+  return supabaseConnection(connectionString) ? { rejectUnauthorized: false } : undefined;
 }
 
 function onCloudflareWorkers() {
@@ -31,7 +42,7 @@ function getPool(connectionString: string): Pool {
     void globalForDatabase.newscootPool?.end().catch(() => undefined);
     globalForDatabase.newscootPoolUrl = connectionString;
     globalForDatabase.newscootPool = new Pool({
-      connectionString,
+      connectionString: databaseConnectionString(connectionString),
       max: 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
@@ -50,7 +61,10 @@ async function queryWithClient<Row extends QueryResultRow>(
   text: string,
   values: readonly unknown[],
 ): Promise<QueryResult<Row>> {
-  const client = new Client({ connectionString, ssl: databaseSsl(connectionString) });
+  const client = new Client({
+    connectionString: databaseConnectionString(connectionString),
+    ssl: databaseSsl(connectionString),
+  });
   await client.connect();
   try {
     return await client.query<Row>(text, [...values]);

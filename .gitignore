@@ -6,6 +6,7 @@ out/
 coverage/
 .env*
 !.env.example
+newscoot-supabase.sql
 .dev.vars
 .DS_Store
 *.tsbuildinfo
