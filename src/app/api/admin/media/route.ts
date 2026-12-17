@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { authorizeAdmin, writeAdminAudit } from "@/lib/admin-auth";
 import { query } from "@/lib/db";
 import { matchesImageSignature } from "@/lib/images";
+import { deleteMediaObject, mediaObjectKey, mediaStorageConfigured, uploadMediaObject } from "@/lib/media-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,17 +55,20 @@ export async function POST(request: Request) {
   const altText = String(form.get("altText") ?? "").trim().slice(0, 500);
   const credit = String(form.get("credit") ?? "").trim().slice(0, 250);
   const caption = String(form.get("caption") ?? "").trim().slice(0, 500);
+  const objectKey = mediaStorageConfigured() ? mediaObjectKey(file.type) : null;
   try {
+    if (objectKey) await uploadMediaObject(objectKey, content, file.type);
     const result = await query(
-      `INSERT INTO media_assets (filename, mime_type, content, alt_text, credit, caption)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO media_assets (filename, mime_type, content, object_key, alt_text, credit, caption)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id, filename, mime_type, alt_text, credit, caption, created_at`,
-      [file.name.slice(0, 255), file.type, content, altText, credit, caption],
+      [file.name.slice(0, 255), file.type, objectKey ? null : content, objectKey, altText, credit, caption],
     );
     const asset = result.rows[0];
     await writeAdminAudit(auth.user.id, "upload", "media", String(asset.id), { filename: asset.filename, mimeType: asset.mime_type, bytes: file.size });
     return NextResponse.json({ media: asset }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (objectKey) await deleteMediaObject(objectKey).catch(() => undefined);
     console.error("Admin media upload failed", error);
     return NextResponse.json({ error: "Unable to store image." }, { status: 500 });
   }

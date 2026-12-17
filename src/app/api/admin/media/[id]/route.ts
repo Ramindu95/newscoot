@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeAdmin, writeAdminAudit } from "@/lib/admin-auth";
 import { query } from "@/lib/db";
+import { deleteMediaObject, mediaBytes } from "@/lib/media-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,8 @@ type MediaRow = {
   id: string;
   filename: string;
   mime_type: string;
-  content: Buffer;
+  content: Buffer | null;
+  object_key: string | null;
   alt_text: string;
   credit: string;
   caption: string;
@@ -30,15 +32,19 @@ export async function GET(request: Request, { params }: RouteProps) {
 
   try {
     const result = await query<MediaRow>(
-      "SELECT id, filename, mime_type, content, alt_text, credit, caption FROM media_assets WHERE id = $1",
+      `SELECT id, filename, mime_type, object_key, alt_text, credit, caption,
+              CASE WHEN object_key IS NULL THEN content ELSE NULL END AS content
+       FROM media_assets WHERE id = $1`,
       [id],
     );
     const asset = result.rows[0];
     if (!asset) return NextResponse.json({ error: "Image not found." }, { status: 404 });
-    return new NextResponse(new Uint8Array(asset.content), {
+    const bytes = await mediaBytes(asset);
+    if (!bytes) return NextResponse.json({ error: "Image not found." }, { status: 404 });
+    return new NextResponse(Buffer.from(bytes), {
       headers: {
         "Content-Type": asset.mime_type,
-        "Content-Length": String(asset.content.byteLength),
+        "Content-Length": String(bytes.byteLength),
         "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(asset.filename)}`,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
@@ -97,8 +103,12 @@ export async function DELETE(request: Request, { params }: RouteProps) {
   if (!/^\d+$/.test(id)) return NextResponse.json({ error: "Invalid media id." }, { status: 400 });
 
   try {
-    const result = await query("DELETE FROM media_assets WHERE id = $1 RETURNING id, filename", [id]);
+    const result = await query<{ id: string; filename: string; object_key: string | null }>(
+      "DELETE FROM media_assets WHERE id = $1 RETURNING id, filename, object_key",
+      [id],
+    );
     if (!result.rows[0]) return NextResponse.json({ error: "Image not found." }, { status: 404 });
+    if (result.rows[0].object_key) await deleteMediaObject(result.rows[0].object_key);
     await writeAdminAudit(auth.user.id, "delete", "media", id, { filename: result.rows[0].filename });
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
