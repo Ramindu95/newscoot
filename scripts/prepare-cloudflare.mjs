@@ -30,13 +30,11 @@ if (!id && binding?.id && binding.id !== placeholder) id = binding.id;
 if (!id) {
   const directUrl = process.env.SUPABASE_DIRECT_URL?.trim();
   if (!directUrl) {
-    if (process.env.WORKERS_CI === "1") {
+    if (config.hyperdrive) {
       delete config.hyperdrive;
       writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-      console.log("No Hyperdrive id in this build. The Worker will use the DATABASE_URL secret.");
-    } else {
-      console.log("Hyperdrive id was not set. Leaving the Wrangler binding unchanged.");
     }
+    console.log("Using the DATABASE_URL secret. Hyperdrive is not configured.");
     process.exit(0);
   }
 
