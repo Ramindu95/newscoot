@@ -19,7 +19,7 @@ import { articleDiscoverability } from "@/lib/discoverability";
 import { sectionAccent } from "@/lib/sections";
 import { SITE } from "@/lib/site";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ slug: string }> };
 

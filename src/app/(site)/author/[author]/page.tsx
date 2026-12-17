@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import StoryCard from "@/components/StoryCard";
 import { getAuthor, getStoriesByAuthor } from "@/lib/public-data";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ author: string }> };
 

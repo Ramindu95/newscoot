@@ -3,7 +3,7 @@ import { getAllTags, getAuthors, getSections, getStories } from "@/lib/public-da
 import { STATIC_PAGES } from "@/lib/pages";
 import { SITE } from "@/lib/site";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [stories, tags, sections, authors] = await Promise.all([getStories(), getAllTags(), getSections(), getAuthors()]);

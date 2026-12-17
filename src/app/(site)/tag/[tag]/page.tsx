@@ -4,7 +4,7 @@ import StoryCard from "@/components/StoryCard";
 import { getStoriesByTag } from "@/lib/public-data";
 import { SITE } from "@/lib/site";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ tag: string }> };
 
