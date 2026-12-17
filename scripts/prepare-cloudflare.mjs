@@ -1,0 +1,56 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const configPath = new URL("../wrangler.json", import.meta.url);
+const placeholder = "00000000000000000000000000000000";
+
+function runWrangler(args) {
+  try {
+    return execFileSync("npx", ["wrangler", ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    const output = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.replace(/postgres(?:ql)?:\/\/\S+/gi, "postgresql://***");
+    console.error(output.trim() || "Wrangler command failed.");
+    process.exit(1);
+  }
+}
+
+function configId(parsed) {
+  const match = parsed.match(/[0-9a-f]{32}/i);
+  return match?.[0];
+}
+
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const binding = config.hyperdrive?.find((item) => item.binding === "HYPERDRIVE");
+let id = process.env.HYPERDRIVE_ID?.trim();
+if (!id && binding?.id && binding.id !== placeholder) id = binding.id;
+
+if (!id) {
+  const directUrl = process.env.SUPABASE_DIRECT_URL?.trim();
+  if (!directUrl) {
+    console.error("Set HYPERDRIVE_ID, or set SUPABASE_DIRECT_URL so Hyperdrive can be created.");
+    process.exit(1);
+  }
+
+  const listed = JSON.parse(runWrangler(["hyperdrive", "list", "--json"]));
+  const configs = Array.isArray(listed) ? listed : listed.result ?? listed.hyperdrives ?? [];
+  const existing = configs.find((item) => item.name === "newscoot");
+  if (existing?.id) {
+    id = existing.id;
+    console.log(`Using existing Hyperdrive ${id}.`);
+  } else {
+    const created = runWrangler(["hyperdrive", "create", "newscoot", `--connection-string=${directUrl}`]);
+    id = configId(created);
+    if (!id) {
+      console.error("Hyperdrive was created, but its id was not found in the Wrangler output.");
+      process.exit(1);
+    }
+    console.log(`Created Hyperdrive ${id}.`);
+  }
+}
+
+config.hyperdrive = [{ binding: "HYPERDRIVE", id }];
+writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+console.log("Cloudflare Hyperdrive binding is set.");

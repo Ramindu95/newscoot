@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f1f3f6"/>
+  <rect x="64" y="64" width="1072" height="502" rx="20" fill="#ffffff" stroke="#dde2ea" stroke-width="3"/>
+  <rect x="64" y="64" width="18" height="502" fill="#1d4ed8"/>
+  <text x="132" y="230" font-family="Arial, sans-serif" font-size="92" font-weight="800" fill="#101828">newscoot</text>
+  <text x="132" y="330" font-family="Georgia, serif" font-size="38" fill="#536176">News, sport, business and crypto</text>
+  <text x="132" y="400" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#1d4ed8">CLEAR, FAST COVERAGE</text>
+</svg>
