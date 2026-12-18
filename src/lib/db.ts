@@ -1,7 +1,14 @@
 import { Client, Pool, type ClientConfig, type QueryResult, type QueryResultRow } from "pg";
 import "pg-cloudflare";
 
-type HyperdriveBinding = { connectionString?: string };
+type HyperdriveBinding = {
+  connectionString?: string;
+  host?: string;
+  user?: string;
+  password?: string;
+  port?: number | string;
+  database?: string;
+};
 type WorkerEnv = { HYPERDRIVE?: HyperdriveBinding; DATABASE_URL?: string };
 
 const globalForDatabase = globalThis as typeof globalThis & {
@@ -73,16 +80,42 @@ function onCloudflareWorkers() {
   return globalThis.navigator?.userAgent === "Cloudflare-Workers";
 }
 
-async function workerDatabaseUrl(): Promise<string | undefined> {
-  if (!onCloudflareWorkers()) return undefined;
+function hyperdriveClientConfig(binding: HyperdriveBinding): ClientConfig | undefined {
+  if (binding.host && binding.user && binding.password && binding.database) {
+    return {
+      host: binding.host,
+      user: binding.user,
+      password: binding.password,
+      port: Number(binding.port ?? 5432),
+      database: binding.database,
+    };
+  }
+  if (binding.connectionString) {
+    return { connectionString: stripSslMode(binding.connectionString.trim()) };
+  }
+  return undefined;
+}
+
+async function workerClientConfig(): Promise<ClientConfig> {
+  if (!onCloudflareWorkers()) {
+    return databaseClientConfig(requireDatabaseUrl(process.env.DATABASE_URL), "node");
+  }
   try {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { env } = await getCloudflareContext({ async: true });
     const bindings = env as WorkerEnv;
-    return bindings.HYPERDRIVE?.connectionString || bindings.DATABASE_URL || process.env.DATABASE_URL;
+    const hyperdrive = bindings.HYPERDRIVE ? hyperdriveClientConfig(bindings.HYPERDRIVE) : undefined;
+    if (hyperdrive) return hyperdrive;
+    const fallback = bindings.DATABASE_URL || process.env.DATABASE_URL;
+    if (!fallback) {
+      throw new Error("HYPERDRIVE is not bound. Set HYPERDRIVE_ID in Workers Builds and redeploy.");
+    }
+    console.error("HYPERDRIVE binding missing; falling back to DATABASE_URL will usually fail on Workers.");
+    return databaseClientConfig(fallback, "worker");
   } catch (error) {
+    if (error instanceof Error && error.message.includes("HYPERDRIVE")) throw error;
     console.error("Cloudflare database binding was not available", error instanceof Error ? error.message : "unknown error");
-    return process.env.DATABASE_URL;
+    return databaseClientConfig(requireDatabaseUrl(process.env.DATABASE_URL), "worker");
   }
 }
 
@@ -133,26 +166,40 @@ function getPool(connectionString: string): Pool {
   return globalForDatabase.newscootPool;
 }
 
+function retryableDatabaseError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /terminated|ECONN|timeout|Timed out|Connection reset|closed/i.test(message);
+}
+
 async function queryWithClient<Row extends QueryResultRow>(
-  connectionString: string,
+  config: ClientConfig,
   text: string,
   values: readonly unknown[],
 ): Promise<QueryResult<Row>> {
   await limitWorkerTlsOptions();
-  const client = new Client(databaseClientConfig(connectionString, "worker"));
-  await client.connect();
-  try {
-    return await client.query<Row>(text, [...values]);
-  } finally {
-    await client.end();
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const client = new Client(config);
+    try {
+      await client.connect();
+      return await client.query<Row>(text, [...values]);
+    } catch (error) {
+      lastError = error;
+      if (!retryableDatabaseError(error) || attempt === 2) break;
+    } finally {
+      await client.end().catch(() => undefined);
+    }
   }
+  throw lastError;
 }
 
 export async function query<Row extends QueryResultRow = QueryResultRow>(
   text: string,
   values: readonly unknown[] = [],
 ): Promise<QueryResult<Row>> {
-  const connectionString = requireDatabaseUrl((await workerDatabaseUrl()) || process.env.DATABASE_URL);
-  if (onCloudflareWorkers()) return queryWithClient<Row>(connectionString, text, values);
+  if (onCloudflareWorkers()) {
+    return queryWithClient<Row>(await workerClientConfig(), text, values);
+  }
+  const connectionString = requireDatabaseUrl(process.env.DATABASE_URL);
   return getPool(connectionString).query<Row>(text, [...values]);
 }

@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const configPath = new URL("../wrangler.json", import.meta.url);
 const placeholder = "00000000000000000000000000000000";
+const workersCi = process.env.WORKERS_CI === "1" || process.env.CF_PAGES === "1";
 
 function runWrangler(args) {
   try {
@@ -34,13 +35,19 @@ if (!id) {
       delete config.hyperdrive;
       writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
     }
+    if (workersCi) {
+      console.error(
+        "Hyperdrive is required for Cloudflare. Set HYPERDRIVE_ID (or SUPABASE_DIRECT_URL) as a Workers Builds variable, then redeploy.",
+      );
+      process.exit(1);
+    }
     console.log("Using the DATABASE_URL secret. Hyperdrive is not configured.");
     process.exit(0);
   }
 
   const listed = JSON.parse(runWrangler(["hyperdrive", "list", "--json"]));
   const configs = Array.isArray(listed) ? listed : listed.result ?? listed.hyperdrives ?? [];
-  const existing = configs.find((item) => item.name === "newscoot");
+  const existing = configs.find((item) => item.name === "newscoot" || item.name === "newscoot-db");
   if (existing?.id) {
     id = existing.id;
     console.log(`Using existing Hyperdrive ${id}.`);
