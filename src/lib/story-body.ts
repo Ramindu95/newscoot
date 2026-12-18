@@ -1,4 +1,5 @@
 import type { Block, FaqItem } from "@/lib/data";
+import { stripInlineFormat } from "@/lib/inline-format";
 
 const numberedHeading = /^\*?\s*\d+\.\s+(.+?)\s*\*?$/;
 const markdownHeading = /^#{1,3}\s+(.+)$/;
@@ -11,8 +12,12 @@ const quoteLine = /^>\s+(.+)$/;
 const listLine = /^[-*]\s+(.+)$/;
 const tableSeparator = /^\|?[\s-:|]+\|?$/;
 
+// Only a single-star wrapper (template labels like "*Comparison Tables*") is removed,
+// so "**bold**" formatting at the start or end of a line survives.
 function stripStars(value: string) {
-  return value.replace(/^\*+\s*/, "").replace(/\s*\*+$/, "").trim();
+  const text = value.trim();
+  const wrapped = text.match(/^\*(?!\*)([\s\S]*?[^*])\*$/);
+  return (wrapped ? wrapped[1] : text).trim();
 }
 
 function splitTableRow(line: string) {
@@ -198,7 +203,7 @@ export function parseStoryBody(raw: string): Block[] {
     if (headingMatch && !trimmed.includes("|")) {
       endOpen();
       const text = stripStars(headingMatch[1] ?? "").replace(/^\d+\.\s+/, "").trim();
-      if (text) blocks.push({ type: "h2", text });
+      if (text) blocks.push({ type: "h2", text: stripInlineFormat(text) });
       i += 1;
       continue;
     }

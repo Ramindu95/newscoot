@@ -1,4 +1,5 @@
 import StoryImage from "./StoryImage";
+import InlineText from "./InlineText";
 import { slugify, type Block } from "@/lib/data";
 
 export function headings(body: Block[]) {
@@ -42,17 +43,17 @@ export default function ArticleBlocks({
             </figure>
           )}
           {b.type === "h2" && <h2 id={slugify(b.text)}>{b.text}</h2>}
-          {b.type === "p" && <p>{b.text}</p>}
+          {b.type === "p" && <p><InlineText text={b.text} /></p>}
           {b.type === "quote" && (
             <blockquote>
-              <p>{b.text}</p>
+              <p><InlineText text={b.text} /></p>
               {b.cite && <cite>{b.cite}</cite>}
             </blockquote>
           )}
           {b.type === "list" && (
             <ul>
               {b.items.map((it) => (
-                <li key={it}>{it}</li>
+                <li key={it}><InlineText text={it} /></li>
               ))}
             </ul>
           )}
@@ -82,7 +83,7 @@ export default function ArticleBlocks({
                   <thead>
                     <tr>
                       {b.headers.map((header) => (
-                        <th key={header} scope="col">{header}</th>
+                        <th key={header} scope="col"><InlineText text={header} /></th>
                       ))}
                     </tr>
                   </thead>
@@ -90,7 +91,7 @@ export default function ArticleBlocks({
                     {b.rows.map((row, rowIndex) => (
                       <tr key={`${row[0]}-${rowIndex}`}>
                         {row.map((cell, cellIndex) => (
-                          <td key={`${rowIndex}-${cellIndex}`}>{cell}</td>
+                          <td key={`${rowIndex}-${cellIndex}`}><InlineText text={cell} /></td>
                         ))}
                       </tr>
                     ))}
@@ -103,8 +104,8 @@ export default function ArticleBlocks({
             <section className="article-faq" aria-label="Frequently asked questions">
               {b.items.map((item) => (
                 <details key={item.question} className="faq-item">
-                  <summary>{item.question}</summary>
-                  <p>{item.answer}</p>
+                  <summary><InlineText text={item.question} /></summary>
+                  <p><InlineText text={item.answer} /></p>
                 </details>
               ))}
             </section>

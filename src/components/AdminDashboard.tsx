@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   FiActivity, FiArrowUpRight, FiCheck, FiChevronDown, FiClock, FiEdit3,
-  FiEye, FiFileText, FiImage, FiLayers, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2, FiX,
+  FiBold, FiEye, FiFileText, FiImage, FiItalic, FiLayers, FiLink, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2,
+  FiUnderline, FiX,
 } from "react-icons/fi";
 import ArticleBlocks, { Toc } from "@/components/ArticleBlocks";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -18,6 +19,7 @@ import {
   LONG_FORM_TITLE_PLACEHOLDER,
   LONG_FORM_TOPIC_PLACEHOLDER,
 } from "@/lib/story-template";
+import { safeHref } from "@/lib/inline-format";
 import { canonicalTags } from "@/lib/taxonomy";
 
 const BODY_SNIPPETS = {
@@ -147,6 +149,45 @@ function sectionSlug(value: string) {
 
 function StatusLabel({ status }: { status: Status }) {
   return <span className={`admin-status status-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span>;
+}
+
+/** Wraps (or unwraps) the selected text in inline formatting markers, line by line. */
+function wrapSelection(
+  textarea: HTMLTextAreaElement | null,
+  value: string,
+  setValue: (next: string) => void,
+  before: string,
+  after: string,
+  placeholder: string,
+) {
+  if (!textarea) return;
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const selected = value.slice(start, end);
+
+  let next: string;
+  let selectFrom: number;
+  let selectTo: number;
+  if (selected && value.slice(start - before.length, start) === before && value.slice(end, end + after.length) === after) {
+    next = value.slice(0, start - before.length) + selected + value.slice(end + after.length);
+    selectFrom = start - before.length;
+    selectTo = selectFrom + selected.length;
+  } else {
+    const body = selected || placeholder;
+    // Markers cannot span blank lines (that splits paragraphs), so wrap each line on its own.
+    const wrapped = body.split("\n").map((line) => {
+      const match = line.match(/^(\s*)(.*?)(\s*)$/);
+      return match && match[2] ? `${match[1]}${before}${match[2]}${after}${match[3]}` : line;
+    }).join("\n");
+    next = value.slice(0, start) + wrapped + value.slice(end);
+    selectFrom = start + (selected.includes("\n") ? 0 : before.length);
+    selectTo = start + wrapped.length - (selected.includes("\n") ? 0 : after.length);
+  }
+  setValue(next);
+  requestAnimationFrame(() => {
+    textarea.focus();
+    textarea.setSelectionRange(selectFrom, selectTo);
+  });
 }
 
 function insertAtCursor(
@@ -387,6 +428,33 @@ export default function AdminDashboard() {
   const previewBody = useMemo(() => parseStoryBody(deferredBody), [deferredBody]);
   const imageSlots = useMemo(() => bodyImageSlots(articleBody), [articleBody]);
   const readyImageSlots = imageSlots.filter((slot) => slot.mediaId > 0).length;
+
+  function formatBody(kind: "bold" | "italic" | "underline" | "highlight" | "small" | "large" | "xlarge" | "link") {
+    const textarea = bodyTextareaRef.current;
+    if (kind === "link") {
+      const raw = window.prompt("Link address (https://…, mailto:…, or a /site/path)", "https://");
+      if (raw === null) return;
+      const href = safeHref(raw);
+      if (!href) {
+        setNotice("Use a full link that starts with https://, mailto:, or /.");
+        window.setTimeout(() => setNotice(""), 4000);
+        return;
+      }
+      wrapSelection(textarea, articleBody, setArticleBody, "[", `](${href})`, "link text");
+      return;
+    }
+    const markers = {
+      bold: ["**", "**"],
+      italic: ["_", "_"],
+      underline: ["++", "++"],
+      highlight: ["==", "=="],
+      small: ["{{small:", "}}"],
+      large: ["{{large:", "}}"],
+      xlarge: ["{{xlarge:", "}}"],
+    } as const;
+    const [before, after] = markers[kind];
+    wrapSelection(textarea, articleBody, setArticleBody, before, after, "text");
+  }
 
   function editImageSlot(index: number, patch: Partial<Pick<BodyImageSlot, "mediaId" | "alt" | "caption" | "credit">>) {
     setArticleBody((current) => {
@@ -1048,6 +1116,28 @@ export default function AdminDashboard() {
                 <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.media, setArticleBody)}>Media marker</button>
               </div>
 
+              <div className="story-format-bar" role="toolbar" aria-label="Text formatting">
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => formatBody("bold")} title="Bold (⌘B)" aria-label="Bold"><FiBold /></button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => formatBody("italic")} title="Italic (⌘I)" aria-label="Italic"><FiItalic /></button>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => formatBody("underline")} title="Underline (⌘U)" aria-label="Underline"><FiUnderline /></button>
+                <button type="button" className="story-format-highlight" onMouseDown={(event) => event.preventDefault()} onClick={() => formatBody("highlight")} title="Highlight (⌘⇧H)" aria-label="Highlight"><mark>ab</mark></button>
+                <select
+                  aria-label="Text size"
+                  value=""
+                  onChange={(event) => {
+                    const size = event.target.value as "small" | "large" | "xlarge" | "";
+                    if (size) formatBody(size);
+                  }}
+                >
+                  <option value="">Text size</option>
+                  <option value="small">Small</option>
+                  <option value="large">Large</option>
+                  <option value="xlarge">Extra large</option>
+                </select>
+                <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => formatBody("link")} title="Link (⌘K)" aria-label="Insert link"><FiLink /></button>
+                <span className="story-format-hint">Select text, then format. The preview shows the result.</span>
+              </div>
+
               <label className="admin-field story-body-field">
                 <span>Article copy</span>
                 <textarea
@@ -1055,6 +1145,19 @@ export default function AdminDashboard() {
                   className="editor-body-input story-body-fullscreen"
                   value={articleBody}
                   onChange={(event) => setArticleBody(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (!(event.metaKey || event.ctrlKey)) return;
+                    const key = event.key.toLowerCase();
+                    const kind = key === "b" ? "bold"
+                      : key === "i" ? "italic"
+                        : key === "u" ? "underline"
+                          : key === "k" ? "link"
+                            : key === "h" && event.shiftKey ? "highlight"
+                              : null;
+                    if (!kind) return;
+                    event.preventDefault();
+                    formatBody(kind);
+                  }}
                   placeholder={LONG_FORM_STORY_TEMPLATE}
                 />
                 <small>Fill the placeholders. Keep *1. Heading* style for TOC. Tables = tab-separated rows. FAQ = *Q:* / *A:*. Add each Image N under Article images below.</small>
