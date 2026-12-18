@@ -2,9 +2,9 @@ import type { Block, FaqItem } from "@/lib/data";
 
 const numberedHeading = /^\*?\s*\d+\.\s+(.+?)\s*\*?$/;
 const markdownHeading = /^#{1,3}\s+(.+)$/;
-const imageMarker = /^\*?\s*Image\s+\d+[^*]*\*?\s*(?:—|-|:)\s*(.+?)\s*$/i;
-const imageMarkerAlt = /^\*Image\s+\d+[^*]*\*\s*$/i;
-const mediaIdMarker = /^\[\[media:(\d+)(?:\|([^\]]*))?\]\]$/i;
+const imageLabel = /^(?:\*\s*Image\s+\d+\b|Image\s+\d+\b(?=[^.]*:))(.*)$/i;
+const mediaMarker = /^\[\[media:([^|\]]*)(?:\|([^\]]*))?\]\]$/i;
+const placeholderMeta = /^(alt text\b.*|caption|optional caption|credit|photo credit|describe the image)$/i;
 const faqQuestion = /^\*?\s*Q:\s*(.+?)\s*\*?$/i;
 const faqAnswer = /^\*?\s*A:\s*(.+?)\s*\*?$/i;
 const quoteLine = /^>\s+(.+)$/;
@@ -46,13 +46,34 @@ function parseTable(lines: string[]): Extract<Block, { type: "table" }> | null {
   return { type: "table", headers, rows: body };
 }
 
-function parseImageMeta(raw: string) {
-  const text = stripStars(raw).replace(/^Publicly Usable:\s*/i, "").trim();
-  const parts = text.split(/\.\s+/);
-  const alt = (parts[0] || text).trim();
+function imageNote(rest: string) {
+  return rest
+    .replace(/[*_]/g, " ")
+    .replace(/\(optional\)/gi, " ")
+    .replace(/^[\s—–:-]*/, "")
+    .replace(/^Publicly Usable\s*:?/i, "")
+    .replace(/^[\s—–:-]*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function metaValue(value: string | undefined) {
+  const text = (value ?? "").trim();
+  return text && !placeholderMeta.test(text) ? text.slice(0, 500) : undefined;
+}
+
+export function mediaMarkerId(token: string) {
+  return /^\d+$/.test(token.trim()) ? Number(token.trim()) : 0;
+}
+
+function imageFromMarker(match: RegExpMatchArray, note = ""): Extract<Block, { type: "image" }> {
+  const meta = (match[2] ?? "").split("|");
   return {
-    alt: alt.slice(0, 500),
-    caption: text.slice(0, 500),
+    type: "image",
+    mediaId: mediaMarkerId(match[1] ?? ""),
+    alt: metaValue(meta[0]) ?? (note.slice(0, 500) || undefined),
+    caption: metaValue(meta[1]),
+    credit: metaValue(meta[2]),
   };
 }
 
@@ -112,32 +133,45 @@ export function parseStoryBody(raw: string): Block[] {
       continue;
     }
 
-    const mediaMatch = trimmed.match(mediaIdMarker);
+    const mediaMatch = trimmed.match(mediaMarker);
     if (mediaMatch) {
       endOpen();
-      const meta = (mediaMatch[2] ?? "").split("|").map((part) => part.trim());
-      blocks.push({
-        type: "image",
-        mediaId: Number(mediaMatch[1]),
-        alt: meta[0] || undefined,
-        caption: meta[1] || undefined,
-        credit: meta[2] || undefined,
-      });
+      blocks.push(imageFromMarker(mediaMatch));
       i += 1;
       continue;
     }
 
-    const imageMatch = trimmed.match(imageMarker);
-    if (imageMatch || imageMarkerAlt.test(trimmed)) {
+    // "*Image N — Publicly Usable:*" + editor note + optional [[media:…]] marker form one image slot.
+    // The note is for editors only and never published as article text.
+    const label = trimmed.match(imageLabel);
+    if (label) {
       endOpen();
-      const meta = parseImageMeta(imageMatch?.[1] ?? trimmed.replace(/^\*|\*$/g, ""));
-      blocks.push({
-        type: "image",
-        mediaId: 0,
-        alt: meta.alt,
-        caption: meta.caption,
-      });
+      const noteParts = [imageNote(label[1] ?? "")];
+      let marker: RegExpMatchArray | null = null;
       i += 1;
+      while (i < lines.length) {
+        const next = (lines[i] ?? "").trim();
+        if (!next) {
+          let ahead = i;
+          while (ahead < lines.length && !(lines[ahead] ?? "").trim()) ahead += 1;
+          if (mediaMarker.test((lines[ahead] ?? "").trim())) {
+            i = ahead;
+            continue;
+          }
+          break;
+        }
+        const nextMarker = next.match(mediaMarker);
+        if (nextMarker) {
+          marker = nextMarker;
+          i += 1;
+          break;
+        }
+        if (imageLabel.test(next)) break;
+        noteParts.push(next.replace(/^\[(.*)\]$/, "$1").trim());
+        i += 1;
+      }
+      const note = noteParts.filter(Boolean).join(" ");
+      blocks.push(marker ? imageFromMarker(marker, note) : { type: "image", mediaId: 0, alt: note.slice(0, 500) || undefined });
       continue;
     }
 
@@ -233,6 +267,114 @@ export function parseStoryBody(raw: string): Block[] {
     if (block.type === "list") return block.items.length > 0;
     return Boolean("text" in block && block.text.trim());
   });
+}
+
+export type BodyImageSlot = {
+  label: string;
+  /** Line holding the [[media:…]] marker, or -1 when the slot only has an "Image N" label. */
+  markerLine: number;
+  /** Where a new marker line goes when markerLine is -1. */
+  insertAt: number;
+  mediaId: number;
+  alt: string;
+  caption: string;
+  credit: string;
+  note: string;
+};
+
+function editableMeta(value: string | undefined) {
+  const text = value ?? "";
+  return text.trim() && !placeholderMeta.test(text.trim()) ? text : "";
+}
+
+function markerFields(match: RegExpMatchArray) {
+  const meta = (match[2] ?? "").split("|");
+  return {
+    mediaId: mediaMarkerId(match[1] ?? ""),
+    alt: editableMeta(meta[0]),
+    caption: editableMeta(meta[1]),
+    credit: editableMeta(meta[2]),
+  };
+}
+
+export function bodyImageSlots(raw: string): BodyImageSlot[] {
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  const slots: BodyImageSlot[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = (lines[i] ?? "").trim();
+    const marker = trimmed.match(mediaMarker);
+    if (marker) {
+      slots.push({ label: `Image ${slots.length + 1}`, markerLine: i, insertAt: i, note: "", ...markerFields(marker) });
+      i += 1;
+      continue;
+    }
+    const label = trimmed.match(imageLabel);
+    if (!label) {
+      i += 1;
+      continue;
+    }
+    const number = trimmed.match(/Image\s+(\d+)/i)?.[1];
+    const noteParts = [imageNote(label[1] ?? "")];
+    let lastLine = i;
+    let found: { line: number; match: RegExpMatchArray } | null = null;
+    i += 1;
+    while (i < lines.length) {
+      const next = (lines[i] ?? "").trim();
+      if (!next) {
+        let ahead = i;
+        while (ahead < lines.length && !(lines[ahead] ?? "").trim()) ahead += 1;
+        if (mediaMarker.test((lines[ahead] ?? "").trim())) {
+          i = ahead;
+          continue;
+        }
+        break;
+      }
+      const nextMarker = next.match(mediaMarker);
+      if (nextMarker) {
+        found = { line: i, match: nextMarker };
+        i += 1;
+        break;
+      }
+      if (imageLabel.test(next)) break;
+      noteParts.push(next.replace(/^\[(.*)\]$/, "$1").trim());
+      lastLine = i;
+      i += 1;
+    }
+    const note = noteParts.filter(Boolean).join(" ");
+    const base = { label: number ? `Image ${number}` : `Image ${slots.length + 1}`, note };
+    slots.push(found
+      ? { ...base, markerLine: found.line, insertAt: found.line, ...markerFields(found.match) }
+      : { ...base, markerLine: -1, insertAt: lastLine + 1, mediaId: 0, alt: "", caption: "", credit: "" });
+  }
+  return slots;
+}
+
+// Not trimmed: the editor rewrites the marker on every keystroke, so spaces must survive.
+function cleanMarkerValue(value: string) {
+  return value.replace(/[|\]\r\n]/g, " ");
+}
+
+export function formatMediaMarker(fields: { mediaId: number; alt: string; caption: string; credit: string }) {
+  const id = fields.mediaId > 0 ? String(fields.mediaId) : "ID";
+  return `[[media:${id}|${cleanMarkerValue(fields.alt)}|${cleanMarkerValue(fields.caption)}|${cleanMarkerValue(fields.credit)}]]`;
+}
+
+export function updateBodyImageSlot(
+  raw: string,
+  slot: BodyImageSlot,
+  patch: Partial<Pick<BodyImageSlot, "mediaId" | "alt" | "caption" | "credit">>,
+) {
+  const lines = raw.replace(/\r\n/g, "\n").split("\n");
+  const marker = formatMediaMarker({
+    mediaId: patch.mediaId ?? slot.mediaId,
+    alt: patch.alt ?? slot.alt,
+    caption: patch.caption ?? slot.caption,
+    credit: patch.credit ?? slot.credit,
+  });
+  if (slot.markerLine >= 0) lines[slot.markerLine] = marker;
+  else lines.splice(slot.insertAt, 0, marker);
+  return lines.join("\n");
 }
 
 export function assignBodyImages(body: Block[], mediaIds: number[]) {

@@ -1,13 +1,11 @@
 import { NextResponse } from "next/server";
-import { authorizeAdmin, writeAdminAudit } from "@/lib/admin-auth";
+import { authorizeAdmin } from "@/lib/admin-auth";
 import { query } from "@/lib/db";
-import { matchesImageSignature } from "@/lib/images";
-import { deleteMediaObject, mediaObjectKey, mediaStorageConfigured, uploadMediaObject } from "@/lib/media-store";
+import { MAX_MEDIA_BYTES, MediaInputError, storeMediaAsset } from "@/lib/media-upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-const maxBytes = 10 * 1024 * 1024;
-const allowedMime = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]);
+const maxBytes = MAX_MEDIA_BYTES;
 
 export async function GET(request: Request) {
   const auth = await authorizeAdmin(request);
@@ -18,7 +16,9 @@ export async function GET(request: Request) {
     const result = await query(
       `SELECT m.id, m.filename, m.mime_type, m.alt_text, m.credit, m.caption, m.created_at,
               count(s.slug)::integer AS used_by_stories
-       FROM media_assets m LEFT JOIN stories s ON s.image_id = m.id
+       FROM media_assets m
+       LEFT JOIN stories s ON s.image_id = m.id
+         OR s.body @> jsonb_build_array(jsonb_build_object('type', 'image', 'mediaId', m.id))
        GROUP BY m.id ORDER BY m.created_at DESC LIMIT $1`,
       [limit],
     );
@@ -45,30 +45,21 @@ export async function POST(request: Request) {
   }
   const file = form.get("file");
   if (!(file instanceof File)) return NextResponse.json({ error: "Choose an image file." }, { status: 400 });
-  if (!allowedMime.has(file.type)) return NextResponse.json({ error: "Use a JPEG, PNG, WebP, GIF, or AVIF image." }, { status: 415 });
-  if (file.size < 1 || file.size > maxBytes) return NextResponse.json({ error: "Image must be smaller than 10 MB." }, { status: 413 });
-  const content = Buffer.from(await file.arrayBuffer());
-  if (!matchesImageSignature(content, file.type)) {
-    return NextResponse.json({ error: "The file contents do not match the image type." }, { status: 415 });
-  }
+  if (file.size > maxBytes) return NextResponse.json({ error: "Image must be smaller than 10 MB." }, { status: 413 });
 
-  const altText = String(form.get("altText") ?? "").trim().slice(0, 500);
-  const credit = String(form.get("credit") ?? "").trim().slice(0, 250);
-  const caption = String(form.get("caption") ?? "").trim().slice(0, 500);
-  const objectKey = (await mediaStorageConfigured()) ? mediaObjectKey(file.type) : null;
   try {
-    if (objectKey) await uploadMediaObject(objectKey, content, file.type);
-    const result = await query(
-      `INSERT INTO media_assets (filename, mime_type, content, object_key, alt_text, credit, caption)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, filename, mime_type, alt_text, credit, caption, created_at`,
-      [file.name.slice(0, 255), file.type, objectKey ? null : content, objectKey, altText, credit, caption],
-    );
-    const asset = result.rows[0];
-    await writeAdminAudit(auth.user.id, "upload", "media", String(asset.id), { filename: asset.filename, mimeType: asset.mime_type, bytes: file.size });
-    return NextResponse.json({ media: asset }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    const asset = await storeMediaAsset({
+      userId: auth.user.id,
+      filename: file.name,
+      mime: file.type,
+      content: Buffer.from(await file.arrayBuffer()),
+      altText: String(form.get("altText") ?? ""),
+      credit: String(form.get("credit") ?? ""),
+      caption: String(form.get("caption") ?? ""),
+    });
+    return NextResponse.json({ media: { ...asset, used_by_stories: 0 } }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (objectKey) await deleteMediaObject(objectKey).catch(() => undefined);
+    if (error instanceof MediaInputError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Admin media upload failed", error);
     return NextResponse.json({ error: "Unable to store image." }, { status: 500 });
   }

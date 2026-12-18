@@ -16,7 +16,10 @@ export async function GET(request: Request, { params }: RouteProps) {
               CASE WHEN m.object_key IS NULL THEN m.content ELSE NULL END AS content
        FROM media_assets m
        WHERE m.id = $1 AND EXISTS (
-         SELECT 1 FROM stories s WHERE s.image_id = m.id AND s.status = 'published'
+         SELECT 1 FROM stories s
+         WHERE s.status = 'published'
+           AND (s.image_id = m.id
+             OR s.body @> jsonb_build_array(jsonb_build_object('type', 'image', 'mediaId', m.id)))
        )`,
       [id],
     );

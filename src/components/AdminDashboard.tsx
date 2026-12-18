@@ -11,7 +11,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { discoveryChecks } from "@/lib/discoverability";
 import type { Block } from "@/lib/data";
 import { isHomeSlot, type HomeSlot } from "@/lib/home";
-import { assignBodyImages, parseStoryBody } from "@/lib/story-body";
+import { bodyImageSlots, formatMediaMarker, parseStoryBody, updateBodyImageSlot, type BodyImageSlot } from "@/lib/story-body";
 import {
   LONG_FORM_DEK_PLACEHOLDER,
   LONG_FORM_STORY_TEMPLATE,
@@ -79,8 +79,7 @@ function blocksToText(body: Block[]) {
     if (block.type === "list") return block.items.map((item) => `- ${item}`).join("\n");
     if (block.type === "quote") return `> ${block.text}${block.cite ? ` | ${block.cite}` : ""}`;
     if (block.type === "image") {
-      const meta = [block.alt, block.caption, block.credit].filter(Boolean).join("|");
-      return `[[media:${block.mediaId}${meta ? `|${meta}` : ""}]]`;
+      return formatMediaMarker({ mediaId: block.mediaId, alt: block.alt ?? "", caption: block.caption ?? "", credit: block.credit ?? "" });
     }
     if (block.type === "table") {
       const header = `| ${block.headers.join(" | ")} |`;
@@ -241,6 +240,8 @@ export default function AdminDashboard() {
   const [mediaCaption, setMediaCaption] = useState("");
   const [selectedMediaFile, setSelectedMediaFile] = useState<File | null>(null);
   const [mediaBusy, setMediaBusy] = useState(false);
+  const [slotUrls, setSlotUrls] = useState<Record<number, string>>({});
+  const [slotBusy, setSlotBusy] = useState<number | null>(null);
   const [adsEnabled, setAdsEnabled] = useState(true);
   const [adsBusy, setAdsBusy] = useState(false);
 
@@ -384,6 +385,52 @@ export default function AdminDashboard() {
     return term && item.name.toLowerCase().includes(term) && !tagList.includes(item.name);
   }).slice(0, 6);
   const previewBody = useMemo(() => parseStoryBody(deferredBody), [deferredBody]);
+  const imageSlots = useMemo(() => bodyImageSlots(articleBody), [articleBody]);
+  const readyImageSlots = imageSlots.filter((slot) => slot.mediaId > 0).length;
+
+  function editImageSlot(index: number, patch: Partial<Pick<BodyImageSlot, "mediaId" | "alt" | "caption" | "credit">>) {
+    setArticleBody((current) => {
+      const slot = bodyImageSlots(current)[index];
+      return slot ? updateBodyImageSlot(current, slot, patch) : current;
+    });
+  }
+
+  async function storeImageForSlot(index: number, request: () => Promise<{ media: MediaEntry }>) {
+    setSlotBusy(index);
+    try {
+      const payload = await request();
+      setMediaRecords((current) => [payload.media, ...current]);
+      editImageSlot(index, { mediaId: Number(payload.media.id) });
+      setSlotUrls((current) => ({ ...current, [index]: "" }));
+      setNotice(`${imageSlots[index]?.label ?? "Image"} added to the story.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to add that image.");
+    } finally {
+      setSlotBusy(null);
+      window.setTimeout(() => setNotice(""), 4000);
+    }
+  }
+
+  function uploadSlotFile(index: number, file: File) {
+    const slot = imageSlots[index];
+    const formData = new FormData();
+    formData.set("file", file);
+    formData.set("altText", slot?.alt.trim() || slot?.note || "");
+    formData.set("credit", slot?.credit.trim() ?? "");
+    formData.set("caption", slot?.caption.trim() ?? "");
+    return storeImageForSlot(index, () => adminRequest<{ media: MediaEntry }>("/api/admin/media", { method: "POST", body: formData }));
+  }
+
+  function importSlotUrl(index: number) {
+    const slot = imageSlots[index];
+    const url = (slotUrls[index] ?? "").trim();
+    if (!url) return;
+    return storeImageForSlot(index, () => adminRequest<{ media: MediaEntry }>("/api/admin/media/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, altText: slot?.alt.trim() || slot?.note || "", credit: slot?.credit.trim() ?? "", caption: slot?.caption.trim() ?? "" }),
+    }));
+  }
   const previewSectionName = sections.find((item) => item.slug === section)?.name ?? section;
   const previewImageSrc = photoData || (imageId ? `/api/admin/media/${imageId}` : "");
   const publishedCount = records.filter((record) => record.status === "Published").length;
@@ -590,13 +637,10 @@ export default function AdminDashboard() {
       }
 
       const parsedBody = parseStoryBody(articleBody);
-      const bodyMediaIds = parsedBody
-        .filter((block): block is Extract<Block, { type: "image" }> => block.type === "image" && block.mediaId > 0)
-        .map((block) => block.mediaId);
-      const body = assignBodyImages(parsedBody, bodyMediaIds).filter((block) => block.type !== "image" || block.mediaId > 0);
+      const body = parsedBody.filter((block) => block.type !== "image" || block.mediaId > 0);
       const skippedImages = parsedBody.filter((block) => block.type === "image" && block.mediaId <= 0).length;
       if (skippedImages) {
-        setNotice(`Saved without ${skippedImages} body image marker(s). Upload media and paste [[media:ID|alt|caption]] for those spots.`);
+        setNotice(`Saved without ${skippedImages} empty image spot(s). Add them under Article images, then save again.`);
         window.setTimeout(() => setNotice(""), 5000);
       }
 
@@ -1013,8 +1057,80 @@ export default function AdminDashboard() {
                   onChange={(event) => setArticleBody(event.target.value)}
                   placeholder={LONG_FORM_STORY_TEMPLATE}
                 />
-                <small>Fill the placeholders. Keep *1. Heading* style for TOC. Tables = tab-separated rows. FAQ = *Q:* / *A:*. Body images = [[media:ID|alt|caption|credit]].</small>
+                <small>Fill the placeholders. Keep *1. Heading* style for TOC. Tables = tab-separated rows. FAQ = *Q:* / *A:*. Add each Image N under Article images below.</small>
               </label>
+
+              {imageSlots.length > 0 && (
+                <section className="story-image-slots" aria-labelledby="article-images-title">
+                  <div className="story-image-slots-head">
+                    <strong id="article-images-title">Article images</strong>
+                    <span>{readyImageSlots} of {imageSlots.length} added</span>
+                  </div>
+                  {imageSlots.map((slot, index) => {
+                    const busy = slotBusy === index;
+                    const url = slotUrls[index] ?? "";
+                    return (
+                      <div className={`story-image-slot${slot.mediaId > 0 ? " is-ready" : ""}`} key={`${slot.label}-${index}`}>
+                        <div
+                          className="story-image-slot-thumb"
+                          role={slot.mediaId > 0 ? "img" : undefined}
+                          aria-label={slot.mediaId > 0 ? slot.alt || slot.label : undefined}
+                          style={slot.mediaId > 0 ? { backgroundImage: `url("/api/admin/media/${slot.mediaId}")` } : undefined}
+                        >
+                          {slot.mediaId > 0 ? null : <FiImage aria-hidden="true" />}
+                        </div>
+                        <div className="story-image-slot-body">
+                          <div className="story-image-slot-title">
+                            <strong>{slot.label}</strong>
+                            <span>{busy ? "Adding…" : slot.mediaId > 0 ? `Media #${slot.mediaId}` : "Empty"}</span>
+                          </div>
+                          {slot.note && <small className="story-image-slot-note">{slot.note}</small>}
+                          <div className="story-image-slot-fields">
+                            <input aria-label={`${slot.label} alt text`} value={slot.alt} onChange={(event) => editImageSlot(index, { alt: event.target.value })} placeholder="Alt text: describe the image" />
+                            <input aria-label={`${slot.label} caption`} value={slot.caption} onChange={(event) => editImageSlot(index, { caption: event.target.value })} placeholder="Caption (optional)" />
+                            <input aria-label={`${slot.label} credit`} value={slot.credit} onChange={(event) => editImageSlot(index, { credit: event.target.value })} placeholder="Credit, e.g. Jane Doe / Pexels (CC0)" />
+                          </div>
+                          <div className="story-image-slot-actions">
+                            <label className={`admin-file-button${busy ? " is-disabled" : ""}`}>
+                              <FiImage aria-hidden="true" /> {slot.mediaId > 0 ? "Replace with file" : "Upload file"}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                                disabled={busy}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  event.target.value = "";
+                                  if (file) void uploadSlotFile(index, file);
+                                }}
+                              />
+                            </label>
+                            <input
+                              type="url"
+                              className="story-image-slot-url"
+                              aria-label={`${slot.label} image URL`}
+                              value={url}
+                              disabled={busy}
+                              onChange={(event) => setSlotUrls((current) => ({ ...current, [index]: event.target.value }))}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  void importSlotUrl(index);
+                                }
+                              }}
+                              placeholder="or paste a direct image URL (https://…jpg)"
+                            />
+                            <button type="button" className="admin-secondary-button" disabled={busy || !url.trim()} onClick={() => void importSlotUrl(index)}>Import URL</button>
+                            {slot.mediaId > 0 && (
+                              <button type="button" className="admin-icon-button" onClick={() => editImageSlot(index, { mediaId: 0 })} aria-label={`Remove image from ${slot.label}`} title="Remove image"><FiX /></button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <p className="story-image-slots-note">Uploaded and imported images are saved to the media library. Use only CC0 or licensed photos, and fill in the credit.</p>
+                </section>
+              )}
 
               <details className="story-meta-drawer">
                 <summary>Photo, tags, placement, SEO, and sources</summary>
@@ -1159,7 +1275,7 @@ export default function AdminDashboard() {
                 )}
                 <Toc body={previewBody} />
                 {previewBody.length ? (
-                  <ArticleBlocks body={previewBody} />
+                  <ArticleBlocks body={previewBody} mediaBase="/api/admin/media" showPlaceholders />
                 ) : (
                   <p className="story-preview-empty">Paste your long-form template on the left. Headings, tables, FAQ, and media markers will preview here.</p>
                 )}

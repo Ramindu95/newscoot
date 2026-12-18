@@ -23,11 +23,24 @@ export function Toc({ body }: { body: Block[] }) {
 }
 
 /** Client-safe body renderer — no ads or server-only imports. */
-export default function ArticleBlocks({ body }: { body: Block[] }) {
+export default function ArticleBlocks({
+  body,
+  mediaBase = "/api/media",
+  showPlaceholders = false,
+}: {
+  body: Block[];
+  mediaBase?: string;
+  showPlaceholders?: boolean;
+}) {
   return (
     <div className="prose">
       {body.map((b, i) => (
         <div key={i} className="blk">
+          {showPlaceholders && b.type === "image" && b.mediaId <= 0 && (
+            <figure className="inline-art inline-art-empty">
+              <div className="art">{b.alt || "Image spot"} · add it under Article images</div>
+            </figure>
+          )}
           {b.type === "h2" && <h2 id={slugify(b.text)}>{b.text}</h2>}
           {b.type === "p" && <p>{b.text}</p>}
           {b.type === "quote" && (
@@ -47,7 +60,7 @@ export default function ArticleBlocks({ body }: { body: Block[] }) {
             <figure className="inline-art">
               <div className="art has-image">
                 <StoryImage
-                  src={`/api/media/${b.mediaId}`}
+                  src={`${mediaBase}/${b.mediaId}`}
                   alt={b.alt || b.caption || "Article image"}
                   sizes="(max-width: 860px) 100vw, 720px"
                 />
