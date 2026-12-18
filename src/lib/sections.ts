@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-const KNOWN_SECTIONS = new Set(["news", "sport", "business", "crypto", "blog"]);
+const KNOWN_SECTIONS = new Set(["news", "sport", "business", "crypto", "fashion", "blog"]);
 
 const PALETTE = ["#1d4ed8", "#0e9f6e", "#b45309", "#7c3aed", "#db2777", "#0f766e", "#be123c", "#0369a1"];
 

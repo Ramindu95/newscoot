@@ -75,13 +75,8 @@ if (!id) {
 // Production still uses the Hyperdrive id; this value is only for the build machine.
 const local = localConnectionString() || "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
-const hyperdrive = { binding: "HYPERDRIVE", id };
-if (local) hyperdrive.localConnectionString = local;
-config.hyperdrive = [hyperdrive];
+config.hyperdrive = [{ binding: "HYPERDRIVE", id, localConnectionString: local }];
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-
-if (local) {
-  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = local;
-}
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = local;
 
 console.log("Cloudflare Hyperdrive binding is set.");

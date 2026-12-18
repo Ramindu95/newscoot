@@ -84,6 +84,12 @@ export default async function ArticlePage({ params }: Props) {
         <Link href="/">Home</Link>
         <span aria-hidden="true">/</span>
         <Link href={`/${story.category}`}>{sectionLabel}</Link>
+        {story.tags[0] && (
+          <>
+            <span aria-hidden="true">/</span>
+            <Link href={`/tag/${slugify(story.tags[0])}`}>{story.tags[0]}</Link>
+          </>
+        )}
       </nav>
 
       <div className="article-layout">

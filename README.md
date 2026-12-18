@@ -51,7 +51,17 @@ The action migrates the database, stores `DATABASE_URL` as a Worker secret, conn
 
 Local `npm run dev` keeps using `.env.local`. `npm run deploy` is the same Cloudflare build the action runs, and it needs Node.js 22 because Wrangler requires it. Node 20 is enough for `npm run dev`.
 
-Do not also connect the repo in the Cloudflare “Workers Builds” screen. The GitHub Action is the deploy path, and a second connection would publish twice.
+Prefer the GitHub Action as the deploy path. If you also use Cloudflare Workers Builds, set:
+
+| Setting | Value |
+|---|---|
+| Build command | `npm run build` |
+| Deploy command | `npm run cf:upload` |
+| Variable `HYPERDRIVE_ID` | Hyperdrive config id |
+| Secret `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` | Same value as `DATABASE_URL` (session pooler) |
+| Secret `DATABASE_URL` | Session pooler URI |
+
+`npm run cf:upload` injects the Hyperdrive local connection string OpenNext requires during `getPlatformProxy`. Using bare `npx opennextjs-cloudflare deploy` fails without that env var.
 
 ## Pages
 

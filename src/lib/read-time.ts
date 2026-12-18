@@ -1,8 +1,35 @@
-type ReadableBlock = { type: string; text?: string; items?: string[] };
+type ReadableBlock = {
+  type: string;
+  text?: string;
+  items?: string[] | { question: string; answer: string }[];
+  headers?: string[];
+  rows?: string[][];
+  caption?: string;
+  alt?: string;
+  credit?: string;
+};
+
+function blockWords(block: ReadableBlock): string[] {
+  if (block.type === "list") return (block.items as string[] | undefined) ?? [];
+  if (block.type === "faq") {
+    return ((block.items as { question: string; answer: string }[] | undefined) ?? []).flatMap((item) => [item.question, item.answer]);
+  }
+  if (block.type === "table") {
+    return [
+      block.caption ?? "",
+      ...(block.headers ?? []),
+      ...(block.rows ?? []).flat(),
+    ];
+  }
+  if (block.type === "image") {
+    return [block.alt ?? "", block.caption ?? "", block.credit ?? ""];
+  }
+  return [block.text ?? ""];
+}
 
 export function readTimeFromBlocks(body: ReadableBlock[]): string {
   const words = body
-    .flatMap((block) => (block.type === "list" ? block.items ?? [] : [block.text ?? ""]))
+    .flatMap(blockWords)
     .join(" ")
     .trim()
     .split(/\s+/)

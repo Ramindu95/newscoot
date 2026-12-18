@@ -5,11 +5,16 @@ import type { HomeSlot } from "@/lib/home";
 export { CATEGORIES };
 export type { CategorySlug };
 
+export type FaqItem = { question: string; answer: string };
+
 export type Block =
   | { type: "h2"; text: string }
   | { type: "p"; text: string }
   | { type: "quote"; text: string; cite?: string }
-  | { type: "list"; items: string[] };
+  | { type: "list"; items: string[] }
+  | { type: "image"; mediaId: number; alt?: string; caption?: string; credit?: string }
+  | { type: "table"; caption?: string; headers: string[]; rows: string[][] }
+  | { type: "faq"; items: FaqItem[] };
 
 export type Source = { title: string; publisher: string; url: string };
 

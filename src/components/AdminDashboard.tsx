@@ -1,15 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   FiActivity, FiArrowUpRight, FiCheck, FiChevronDown, FiClock, FiEdit3,
-  FiFileText, FiImage, FiLayers, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2, FiX,
+  FiEye, FiFileText, FiImage, FiLayers, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2, FiX,
 } from "react-icons/fi";
+import ArticleBody, { Toc } from "@/components/ArticleBody";
 import ThemeToggle from "@/components/ThemeToggle";
 import { discoveryChecks } from "@/lib/discoverability";
-import { canonicalTags } from "@/lib/taxonomy";
+import type { Block } from "@/lib/data";
 import { isHomeSlot, type HomeSlot } from "@/lib/home";
+import { assignBodyImages, parseStoryBody } from "@/lib/story-body";
+import {
+  LONG_FORM_DEK_PLACEHOLDER,
+  LONG_FORM_STORY_TEMPLATE,
+  LONG_FORM_TITLE_PLACEHOLDER,
+  LONG_FORM_TOPIC_PLACEHOLDER,
+} from "@/lib/story-template";
+import { canonicalTags } from "@/lib/taxonomy";
+
+const BODY_SNIPPETS = {
+  heading: "*17. [Extra heading]*\n[Content]\n\n",
+  list: "- First point\n- Second point\n- Third point\n\n",
+  table: "Topic\tOption A\tOption B\nRow 1\t…\t…\nRow 2\t…\t…\n\n",
+  faq: "*Q: [Another question]?*\n*A: [Answer]*\n\n",
+  media: "*Image N — Publicly Usable:*\n[Description + CC0 source]\n[[media:ID|Alt text|Caption|Credit]]\n\n",
+  starter: LONG_FORM_STORY_TEMPLATE,
+} as const;
 
 type Status = "Published" | "In review" | "Draft";
 type AdminSection = { slug: string; name: string };
@@ -47,7 +65,7 @@ type AuthState = "checking" | "signed-out" | "signed-in" | "reader" | "error";
 type MediaEntry = { id: string; filename: string; mime_type: string; alt_text: string; credit: string; caption: string; used_by_stories: number };
 type AdminUser = { id: string; email: string; name: string; role: "admin" | "editor" };
 type ApiStory = {
-  slug: string; title: string; dek: string; body: StoryBlock[]; section_slug: string | null;
+  slug: string; title: string; dek: string; body: Block[]; section_slug: string | null;
   section_name: string | null; author_slug: string | null; author_name: string | null;
   published_at: string | null; updated_at: string; read_time: string; status: "draft" | "in_review" | "published";
   developing: boolean; tags: string[]; views: number | string; image_id: number | string | null;
@@ -55,13 +73,24 @@ type ApiStory = {
   image_caption: string | null; ai_assisted: boolean; sources: SourceDraft[];
   live_updates: LiveDraft[] | null; seo_title: string | null; seo_description: string | null; home_slot: string | null;
 };
-type StoryBlock = { type: "h2" | "p"; text: string } | { type: "quote"; text: string; cite?: string } | { type: "list"; items: string[] };
-
-function blocksToText(body: StoryBlock[]) {
+function blocksToText(body: Block[]) {
   return body.map((block) => {
     if (block.type === "h2") return `## ${block.text}`;
     if (block.type === "list") return block.items.map((item) => `- ${item}`).join("\n");
     if (block.type === "quote") return `> ${block.text}${block.cite ? ` | ${block.cite}` : ""}`;
+    if (block.type === "image") {
+      const meta = [block.alt, block.caption, block.credit].filter(Boolean).join("|");
+      return `[[media:${block.mediaId}${meta ? `|${meta}` : ""}]]`;
+    }
+    if (block.type === "table") {
+      const header = `| ${block.headers.join(" | ")} |`;
+      const divider = `| ${block.headers.map(() => "---").join(" | ")} |`;
+      const rows = block.rows.map((row) => `| ${row.join(" | ")} |`);
+      return [block.caption ? `*${block.caption}*` : "", header, divider, ...rows].filter(Boolean).join("\n");
+    }
+    if (block.type === "faq") {
+      return block.items.map((item) => `*Q: ${item.question}*\n*A: ${item.answer}*`).join("\n\n");
+    }
     return block.text;
   }).join("\n\n");
 }
@@ -121,6 +150,27 @@ function StatusLabel({ status }: { status: Status }) {
   return <span className={`admin-status status-${status.toLowerCase().replaceAll(" ", "-")}`}>{status}</span>;
 }
 
+function insertAtCursor(
+  textarea: HTMLTextAreaElement | null,
+  value: string,
+  snippet: string,
+  setValue: (next: string) => void,
+) {
+  if (!textarea) {
+    setValue(`${value}${value.endsWith("\n") || !value ? "" : "\n\n"}${snippet}`);
+    return;
+  }
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const next = `${value.slice(0, start)}${snippet}${value.slice(end)}`;
+  setValue(next);
+  requestAnimationFrame(() => {
+    textarea.focus();
+    const cursor = start + snippet.length;
+    textarea.setSelectionRange(cursor, cursor);
+  });
+}
+
 function AdsSwitch({ enabled, busy, disabled, onToggle }: { enabled: boolean; busy: boolean; disabled: boolean; onToggle: () => void }) {
   return (
     <button
@@ -155,6 +205,10 @@ export default function AdminDashboard() {
   const [title, setTitle] = useState("");
   const [dek, setDek] = useState("");
   const [articleBody, setArticleBody] = useState("");
+  const deferredBody = useDeferredValue(articleBody);
+  const deferredTitle = useDeferredValue(title);
+  const deferredDek = useDeferredValue(dek);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [section, setSection] = useState("news");
   const [author, setAuthor] = useState("Editorial Desk");
   const [tagList, setTagList] = useState<string[]>([]);
@@ -329,6 +383,9 @@ export default function AdminDashboard() {
     const term = tagDraft.trim().toLowerCase();
     return term && item.name.toLowerCase().includes(term) && !tagList.includes(item.name);
   }).slice(0, 6);
+  const previewBody = useMemo(() => parseStoryBody(deferredBody), [deferredBody]);
+  const previewSectionName = sections.find((item) => item.slug === section)?.name ?? section;
+  const previewImageSrc = photoData || (imageId ? `/api/admin/media/${imageId}` : "");
   const publishedCount = records.filter((record) => record.status === "Published").length;
   const reviewCount = records.filter((record) => record.status === "In review").length;
   const draftCount = records.filter((record) => record.status === "Draft").length;
@@ -352,20 +409,21 @@ export default function AdminDashboard() {
   }
 
   function openEditor(record?: AdminStory) {
+    const isNew = !record;
     setEditingId(record?.id ?? null);
-    setTitle(record?.title ?? "");
-    setDek(record?.dek ?? "");
-    setArticleBody(record?.body ?? "");
+    setTitle(record?.title ?? (isNew ? LONG_FORM_TITLE_PLACEHOLDER : ""));
+    setDek(record?.dek ?? (isNew ? LONG_FORM_DEK_PLACEHOLDER : ""));
+    setArticleBody(record?.body ?? (isNew ? LONG_FORM_STORY_TEMPLATE : ""));
     setSection(sections.find((item) => item.name === record?.section)?.slug ?? sections[0]?.slug ?? "");
     setAuthor(record?.author ?? "Editorial Desk");
-    setTagList(record?.tags ?? []);
+    setTagList(record?.tags ?? (isNew ? [LONG_FORM_TOPIC_PLACEHOLDER] : []));
     setTagDraft("");
     setPhotoData(record?.photoData ?? "");
     setImageId(record?.imageId ?? null);
     setPhotoName(record?.photoName ?? "");
-    setPhotoAlt(record?.photoAlt ?? "");
+    setPhotoAlt(record?.photoAlt ?? (isNew ? "Featured image — describe the scene for accessibility" : ""));
     setPhotoCaption(record?.photoCaption ?? "");
-    setPhotoCredit(record?.photoCredit ?? "");
+    setPhotoCredit(record?.photoCredit ?? (isNew ? "Pixabay / Pexels / Wikimedia — verify CC0 before publish" : ""));
     setSeoTitle(record?.seoTitle ?? "");
     setSeoDescription(record?.seoDescription ?? "");
     setHomeSlot(record?.homeSlot ?? "auto");
@@ -502,19 +560,6 @@ export default function AdminDashboard() {
       window.setTimeout(() => setNotice(""), 3000);
       return;
     }
-    const body: StoryBlock[] = articleBody.split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean).map((part) => {
-      if (part.startsWith("## ")) return { type: "h2", text: part.slice(3).trim() };
-      if (part.startsWith("> ")) {
-        const raw = part.slice(2).trim();
-        const splitAt = raw.lastIndexOf(" | ");
-        if (splitAt > 0) return { type: "quote", text: raw.slice(0, splitAt).trim(), cite: raw.slice(splitAt + 3).trim() };
-        return { type: "quote", text: raw };
-      }
-      const lines = part.split("\n").map((line) => line.trim());
-      if (lines.every((line) => line.startsWith("- "))) return { type: "list", items: lines.map((line) => line.slice(2).trim()) };
-      return { type: "p", text: part };
-    });
-
     try {
       let savedImageId = imageId;
       if (photoData.startsWith("data:")) {
@@ -542,6 +587,17 @@ export default function AdminDashboard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ slug: authorSlug, name: author.trim(), bio: `${author.trim()} writes for newscoot.` }),
         });
+      }
+
+      const parsedBody = parseStoryBody(articleBody);
+      const bodyMediaIds = parsedBody
+        .filter((block): block is Extract<Block, { type: "image" }> => block.type === "image" && block.mediaId > 0)
+        .map((block) => block.mediaId);
+      const body = assignBodyImages(parsedBody, bodyMediaIds).filter((block) => block.type !== "image" || block.mediaId > 0);
+      const skippedImages = parsedBody.filter((block) => block.type === "image" && block.mediaId <= 0).length;
+      if (skippedImages) {
+        setNotice(`Saved without ${skippedImages} body image marker(s). Upload media and paste [[media:ID|alt|caption]] for those spots.`);
+        window.setTimeout(() => setNotice(""), 5000);
       }
 
       const payload = {
@@ -911,125 +967,207 @@ export default function AdminDashboard() {
         </div>
       </main>
 
-      {modalOpen && <div className="admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false); }}>
-        <form className="admin-modal admin-story-editor" onSubmit={saveStory} role="dialog" aria-modal="true" aria-labelledby="new-story-title">
-          <div className="admin-modal-heading">
-            <div><span className="admin-eyebrow">EDITORIAL · {editingId ? "EDIT STORY" : "NEW STORY"}</span><h2 id="new-story-title">{editingId ? "Edit story" : "Write a story"}</h2></div>
-            <button type="button" className="admin-icon-button" onClick={() => setModalOpen(false)} aria-label="Close editor"><FiX /></button>
-          </div>
-          <div className="editor-form-grid">
-            <label className="admin-field editor-field-full"><span>Headline</span><input autoFocus required maxLength={140} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Write a clear, specific headline" /><small>{title.length}/140</small></label>
-            <label className="admin-field editor-field-full"><span>Summary</span><textarea rows={3} maxLength={240} value={dek} onChange={(event) => setDek(event.target.value)} placeholder="A concise summary for cards and search results" /><small>{dek.length}/240</small></label>
-            <label className="admin-field"><span>Section</span><select required value={section} onChange={(event) => setSection(event.target.value)}>{sections.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></label>
-            <label className="admin-field"><span>Byline</span><input value={author} onChange={(event) => setAuthor(event.target.value)} placeholder="Author name" /></label>
-            <label className="admin-field editor-field-full"><span>Article copy</span><textarea className="editor-body-input" rows={12} value={articleBody} onChange={(event) => setArticleBody(event.target.value)} placeholder="Write the full story here. Leave a blank line between paragraphs." /><small>Plain text draft · paragraphs are separated by blank lines.</small></label>
-
-            <section className="editor-photo editor-field-full" aria-labelledby="story-photo-title">
-              <div className="editor-section-heading"><div><strong id="story-photo-title">Featured image</strong><small>Attach a photo and include clear credit and alt text.</small></div>
-                <label className="admin-file-button"><FiImage aria-hidden="true" /> {photoName ? "Replace image" : "Attach image"}<input type="file" accept="image/*" onChange={attachPhoto} /></label>
-              </div>
-              {(photoData || imageId) && <div className="editor-photo-preview" role="img" aria-label={photoAlt || photoName || "Attached article image"} style={{ backgroundImage: `url("${photoData || `/api/admin/media/${imageId}`}")` }}><button type="button" onClick={() => { setPhotoData(""); setImageId(null); setPhotoName(""); setPhotoAlt(""); setPhotoCaption(""); setPhotoCredit(""); }} aria-label="Remove attached image"><FiX /></button></div>}
-              {photoName && <p className="editor-file-name"><FiCheck aria-hidden="true" /> {photoName}</p>}
-              <div className="editor-form-grid editor-photo-fields">
-                <label className="admin-field"><span>Alt text</span><input value={photoAlt} onChange={(event) => setPhotoAlt(event.target.value)} placeholder="Describe the image" /></label>
-                <label className="admin-field"><span>Photo credit</span><input value={photoCredit} onChange={(event) => setPhotoCredit(event.target.value)} placeholder="Photographer / source" /></label>
-                <label className="admin-field editor-field-full"><span>Caption</span><input value={photoCaption} onChange={(event) => setPhotoCaption(event.target.value)} placeholder="Optional caption displayed below the image" /></label>
-              </div>
-            </section>
-
-            <label className="admin-field editor-field-full">
-              <span>Homepage place</span>
-              <select value={homeSlot} onChange={(event) => setHomeSlot(event.target.value as HomeSlot)}>
-                <option value="auto">Automatic</option>
-                <option value="lead">Main post</option>
-                <option value="side">Right side</option>
-                <option value="today">Today</option>
-                <option value="latest">Latest</option>
-                <option value="most_read">Most read</option>
-              </select>
-              <small className="editor-place-note">Automatic uses the newest story as the main post, the next two on the right, then Today and Latest. Most read follows views.</small>
-            </label>
-            <div className="editor-checks editor-field-full">
-              <label><input type="checkbox" checked={developing} onChange={(event) => setDeveloping(event.target.checked)} /> Developing story</label>
-              <label><input type="checkbox" checked={aiAssisted} onChange={(event) => setAiAssisted(event.target.checked)} /> Drafted with AI assistance</label>
+      {modalOpen && <div className="admin-modal-backdrop story-workspace-backdrop" role="presentation">
+        <form className="admin-modal admin-story-editor admin-story-workspace" onSubmit={saveStory} role="dialog" aria-modal="true" aria-labelledby="new-story-title">
+          <div className="story-workspace-heading">
+            <div>
+              <span className="admin-eyebrow">EDITORIAL · {editingId ? "EDIT STORY" : "NEW STORY"}</span>
+              <h2 id="new-story-title">{editingId ? "Edit story" : "Write a story"}</h2>
             </div>
-            {developing && <section className="editor-source editor-field-full" aria-labelledby="live-title">
-              <strong id="live-title">Live updates</strong>
-              {liveUpdates.map((update, index) => (
-                <div className="source-row live-update-row" key={`${update.at}-${index}`}>
-                  <label className="admin-field editor-field-full"><span>Update</span><input value={update.text} onChange={(event) => setLiveUpdates((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder="What changed" /></label>
-                  <button type="button" className="admin-icon-button" onClick={() => setLiveUpdates((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove live update"><FiTrash2 /></button>
+            <div className="story-workspace-heading-actions">
+              <span className="story-preview-pill"><FiEye aria-hidden="true" /> Live preview</span>
+              <button type="button" className="admin-icon-button" onClick={() => setModalOpen(false)} aria-label="Close editor"><FiX /></button>
+            </div>
+          </div>
+
+          <div className="story-workspace-split">
+            <div className="story-workspace-write">
+              <div className="story-write-meta">
+                <label className="admin-field"><span>Headline</span><input autoFocus required maxLength={140} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Write a clear, specific headline" /><small>{title.length}/140</small></label>
+                <label className="admin-field"><span>Summary</span><textarea rows={2} maxLength={240} value={dek} onChange={(event) => setDek(event.target.value)} placeholder="A concise summary for cards and search results" /><small>{dek.length}/240</small></label>
+                <div className="story-write-row">
+                  <label className="admin-field"><span>Section</span><select required value={section} onChange={(event) => setSection(event.target.value)}>{sections.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></label>
+                  <label className="admin-field"><span>Byline</span><input value={author} onChange={(event) => setAuthor(event.target.value)} placeholder="Author name" /></label>
                 </div>
-              ))}
-              <div className="editor-row-actions"><button type="button" className="admin-secondary-button" onClick={() => setLiveUpdates((current) => [...current, { at: new Date().toISOString(), text: "" }])}><FiPlus aria-hidden="true" /> Add update</button></div>
-            </section>}
-            <div className="admin-field editor-field-full">
-              <span>Tags</span>
-              <div className="tag-editor">
-                {tagList.map((tag) => (
-                  <span className="tag-chip" key={tag}>{tag}<button type="button" onClick={() => setTagList((current) => current.filter((item) => item !== tag))} aria-label={`Remove ${tag}`}>×</button></span>
-                ))}
-                <input
-                  value={tagDraft}
-                  onChange={(event) => setTagDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === ",") {
-                      event.preventDefault();
-                      if (tagDraft.trim()) addTagNames(tagDraft.split(","));
-                    } else if (event.key === "Backspace" && !tagDraft) {
-                      setTagList((current) => current.slice(0, -1));
-                    }
-                  }}
-                  placeholder={tagList.length ? "Add another topic" : "Add a topic, then press Enter"}
-                  aria-label="Add a tag"
+              </div>
+
+              <p className="story-template-note">
+                Every new story starts with the 3000+ word template: 16 headings, mid-article images, 4 tables, and 8 FAQ pairs.
+                Breadcrumb, category, TOC, ads, related stories, newsletter, reading time, and sources come from the fields around this editor — replace the placeholders, upload CC0 images, then swap each <code>[[media:ID|…]]</code> with a real media id.
+              </p>
+              <div className="story-template-bar" role="toolbar" aria-label="Long-form template inserts">
+                <button type="button" onClick={() => setArticleBody(LONG_FORM_STORY_TEMPLATE)}>Reset full template</button>
+                <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.heading, setArticleBody)}>Heading</button>
+                <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.list, setArticleBody)}>List</button>
+                <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.table, setArticleBody)}>Table</button>
+                <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.faq, setArticleBody)}>FAQ</button>
+                <button type="button" onClick={() => insertAtCursor(bodyTextareaRef.current, articleBody, BODY_SNIPPETS.media, setArticleBody)}>Media marker</button>
+              </div>
+
+              <label className="admin-field story-body-field">
+                <span>Article copy</span>
+                <textarea
+                  ref={bodyTextareaRef}
+                  className="editor-body-input story-body-fullscreen"
+                  value={articleBody}
+                  onChange={(event) => setArticleBody(event.target.value)}
+                  placeholder={LONG_FORM_STORY_TEMPLATE}
                 />
-              </div>
-              {tagSuggestions.length > 0 && (
-                <div className="tag-suggestions">
-                  {tagSuggestions.map((item) => (
-                    <button key={item.slug} type="button" onClick={() => addTagNames([item.name])}>{item.name}</button>
+                <small>Fill the placeholders. Keep *1. Heading* style for TOC. Tables = tab-separated rows. FAQ = *Q:* / *A:*. Body images = [[media:ID|alt|caption|credit]].</small>
+              </label>
+
+              <details className="story-meta-drawer">
+                <summary>Photo, tags, placement, SEO, and sources</summary>
+                <section className="editor-photo" aria-labelledby="story-photo-title">
+                  <div className="editor-section-heading"><div><strong id="story-photo-title">Featured image</strong><small>Attach a photo and include clear credit and alt text.</small></div>
+                    <label className="admin-file-button"><FiImage aria-hidden="true" /> {photoName ? "Replace image" : "Attach image"}<input type="file" accept="image/*" onChange={attachPhoto} /></label>
+                  </div>
+                  {(photoData || imageId) && <div className="editor-photo-preview" role="img" aria-label={photoAlt || photoName || "Attached article image"} style={{ backgroundImage: `url("${photoData || `/api/admin/media/${imageId}`}")` }}><button type="button" onClick={() => { setPhotoData(""); setImageId(null); setPhotoName(""); setPhotoAlt(""); setPhotoCaption(""); setPhotoCredit(""); }} aria-label="Remove attached image"><FiX /></button></div>}
+                  {photoName && <p className="editor-file-name"><FiCheck aria-hidden="true" /> {photoName}</p>}
+                  <div className="editor-form-grid editor-photo-fields">
+                    <label className="admin-field"><span>Alt text</span><input value={photoAlt} onChange={(event) => setPhotoAlt(event.target.value)} placeholder="Describe the image" /></label>
+                    <label className="admin-field"><span>Photo credit</span><input value={photoCredit} onChange={(event) => setPhotoCredit(event.target.value)} placeholder="Photographer / source" /></label>
+                    <label className="admin-field editor-field-full"><span>Caption</span><input value={photoCaption} onChange={(event) => setPhotoCaption(event.target.value)} placeholder="Optional caption displayed below the image" /></label>
+                  </div>
+                </section>
+
+                <label className="admin-field">
+                  <span>Homepage place</span>
+                  <select value={homeSlot} onChange={(event) => setHomeSlot(event.target.value as HomeSlot)}>
+                    <option value="auto">Automatic</option>
+                    <option value="lead">Main post</option>
+                    <option value="side">Right side</option>
+                    <option value="today">Today</option>
+                    <option value="latest">Latest</option>
+                    <option value="most_read">Most read</option>
+                  </select>
+                  <small className="editor-place-note">Automatic uses the newest story as the main post, the next two on the right, then Today and Latest. Most read follows views.</small>
+                </label>
+                <div className="editor-checks">
+                  <label><input type="checkbox" checked={developing} onChange={(event) => setDeveloping(event.target.checked)} /> Developing story</label>
+                  <label><input type="checkbox" checked={aiAssisted} onChange={(event) => setAiAssisted(event.target.checked)} /> Drafted with AI assistance</label>
+                </div>
+                {developing && <section className="editor-source" aria-labelledby="live-title">
+                  <strong id="live-title">Live updates</strong>
+                  {liveUpdates.map((update, index) => (
+                    <div className="source-row live-update-row" key={`${update.at}-${index}`}>
+                      <label className="admin-field editor-field-full"><span>Update</span><input value={update.text} onChange={(event) => setLiveUpdates((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, text: event.target.value } : item))} placeholder="What changed" /></label>
+                      <button type="button" className="admin-icon-button" onClick={() => setLiveUpdates((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove live update"><FiTrash2 /></button>
+                    </div>
                   ))}
+                  <div className="editor-row-actions"><button type="button" className="admin-secondary-button" onClick={() => setLiveUpdates((current) => [...current, { at: new Date().toISOString(), text: "" }])}><FiPlus aria-hidden="true" /> Add update</button></div>
+                </section>}
+                <div className="admin-field">
+                  <span>Tags</span>
+                  <div className="tag-editor">
+                    {tagList.map((tag) => (
+                      <span className="tag-chip" key={tag}>{tag}<button type="button" onClick={() => setTagList((current) => current.filter((item) => item !== tag))} aria-label={`Remove ${tag}`}>×</button></span>
+                    ))}
+                    <input
+                      value={tagDraft}
+                      onChange={(event) => setTagDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === ",") {
+                          event.preventDefault();
+                          if (tagDraft.trim()) addTagNames(tagDraft.split(","));
+                        } else if (event.key === "Backspace" && !tagDraft) {
+                          setTagList((current) => current.slice(0, -1));
+                        }
+                      }}
+                      placeholder={tagList.length ? "Add another topic" : "Add a topic, then press Enter"}
+                      aria-label="Add a tag"
+                    />
+                  </div>
+                  {tagSuggestions.length > 0 && (
+                    <div className="tag-suggestions">
+                      {tagSuggestions.map((item) => (
+                        <button key={item.slug} type="button" onClick={() => addTagNames([item.name])}>{item.name}</button>
+                      ))}
+                    </div>
+                  )}
+                  <small>One section places the story in the menu. Tags are optional topics readers can follow across sections.</small>
                 </div>
-              )}
-              <small>One section places the story in the menu. Tags are optional topics readers can follow across sections.</small>
+                <section className="editor-source" aria-labelledby="discovery-title">
+                  <strong id="discovery-title">Search and answers</strong>
+                  <p className="editor-discovery-note">Search engines, social previews, and AI answer tools read this for the story. Leave a field blank to use the headline or the standfirst.</p>
+                  <label className="admin-field"><span>Search title <small>Optional</small></span><input maxLength={110} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} placeholder={title || "Shorter title for search results"} /><small>{(seoTitle || title).trim().length} characters. About 70 show in search.</small></label>
+                  <label className="admin-field"><span>Search description</span><textarea rows={2} maxLength={160} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} placeholder={dek || "The direct answer, in one or two sentences"} /><small>{(seoDescription || dek).trim().length}/160. Leave blank to use the standfirst.</small></label>
+                  <ul className="editor-discovery-checks">
+                    {discoveryChecks({
+                      title,
+                      seoTitle,
+                      dek,
+                      seoDescription,
+                      tags: tagList,
+                      sources,
+                      hasImage: Boolean(imageId || photoData),
+                      imageAlt: photoAlt,
+                    }).map((check) => (
+                      <li key={check.id} className={check.ok ? "is-ready" : undefined}>
+                        <span>{check.ok ? "Ready" : "Add"}</span>
+                        <strong>{check.label}</strong>
+                        <span>{check.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section className="editor-source" aria-labelledby="source-title">
+                  <strong id="source-title">Sources <span>Optional</span></strong>
+                  {sources.map((source, index) => (
+                    <div className="source-row" key={index}>
+                      <label className="admin-field"><span>Title</span><input value={source.title} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} placeholder="Report or article title" /></label>
+                      <label className="admin-field"><span>Publisher</span><input value={source.publisher} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, publisher: event.target.value } : item))} placeholder="Publication" /></label>
+                      <label className="admin-field"><span>URL</span><input type="url" value={source.url} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item))} placeholder="https://" /></label>
+                    </div>
+                  ))}
+                  <div className="editor-row-actions"><button type="button" className="admin-secondary-button" onClick={() => setSources((current) => [...current, { title: "", publisher: "", url: "" }])}><FiPlus aria-hidden="true" /> Add source</button></div>
+                </section>
+              </details>
             </div>
-            <section className="editor-source editor-field-full" aria-labelledby="discovery-title">
-              <strong id="discovery-title">Search and answers</strong>
-              <p className="editor-discovery-note">Search engines, social previews, and AI answer tools read this for the story. Leave a field blank to use the headline or the standfirst.</p>
-              <label className="admin-field"><span>Search title <small>Optional</small></span><input maxLength={110} value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} placeholder={title || "Shorter title for search results"} /><small>{(seoTitle || title).trim().length} characters. About 70 show in search.</small></label>
-              <label className="admin-field"><span>Search description</span><textarea rows={2} maxLength={160} value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} placeholder={dek || "The direct answer, in one or two sentences"} /><small>{(seoDescription || dek).trim().length}/160. Leave blank to use the standfirst.</small></label>
-              <ul className="editor-discovery-checks">
-                {discoveryChecks({
-                  title,
-                  seoTitle,
-                  dek,
-                  seoDescription,
-                  tags: tagList,
-                  sources,
-                  hasImage: Boolean(imageId || photoData),
-                  imageAlt: photoAlt,
-                }).map((check) => (
-                  <li key={check.id} className={check.ok ? "is-ready" : undefined}>
-                    <span>{check.ok ? "Ready" : "Add"}</span>
-                    <strong>{check.label}</strong>
-                    <span>{check.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <section className="editor-source editor-field-full" aria-labelledby="source-title">
-              <strong id="source-title">Sources <span>Optional</span></strong>
-              {sources.map((source, index) => (
-                <div className="source-row" key={index}>
-                  <label className="admin-field"><span>Title</span><input value={source.title} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, title: event.target.value } : item))} placeholder="Report or article title" /></label>
-                  <label className="admin-field"><span>Publisher</span><input value={source.publisher} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, publisher: event.target.value } : item))} placeholder="Publication" /></label>
-                  <label className="admin-field"><span>URL</span><input type="url" value={source.url} onChange={(event) => setSources((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, url: event.target.value } : item))} placeholder="https://" /></label>
-                </div>
-              ))}
-              <div className="editor-row-actions"><button type="button" className="admin-secondary-button" onClick={() => setSources((current) => [...current, { title: "", publisher: "", url: "" }])}><FiPlus aria-hidden="true" /> Add source</button></div>
-            </section>
+
+            <aside className={`story-workspace-preview c-${section || "news"}`} aria-label="Live article preview">
+              <div className="story-preview-chrome">
+                <strong>Reader preview</strong>
+                <span>{previewBody.length} blocks · updates as you type</span>
+              </div>
+              <div className="story-preview-scroll">
+                <nav className="crumbs" aria-label="Preview breadcrumb">
+                  <span>Home</span>
+                  <span aria-hidden="true">/</span>
+                  <span>{previewSectionName}</span>
+                  {tagList[0] && (
+                    <>
+                      <span aria-hidden="true">/</span>
+                      <span>{tagList[0]}</span>
+                    </>
+                  )}
+                </nav>
+                <p className="story-preview-kicker">{previewSectionName}</p>
+                <h1>{deferredTitle.trim() || "Headline preview"}</h1>
+                <p className="dek">{deferredDek.trim() || "Summary preview appears here."}</p>
+                {previewImageSrc && (
+                  <figure className="hero-art story-preview-hero">
+                    <div className="art has-image" style={{ backgroundImage: `url("${previewImageSrc}")` }} />
+                    {(photoCaption || photoCredit) && (
+                      <figcaption>
+                        {photoCaption}
+                        {photoCaption && photoCredit ? " · " : ""}
+                        {photoCredit ? `Photo: ${photoCredit}` : ""}
+                      </figcaption>
+                    )}
+                  </figure>
+                )}
+                <Toc body={previewBody} />
+                {previewBody.length ? (
+                  <ArticleBody body={previewBody} showAds={false} />
+                ) : (
+                  <p className="story-preview-empty">Paste your long-form template on the left. Headings, tables, FAQ, and media markers will preview here.</p>
+                )}
+              </div>
+            </aside>
           </div>
-          <div className="admin-modal-actions editor-actions">
+
+          <div className="story-workspace-actions">
             <button type="button" className="admin-secondary-button" onClick={() => setModalOpen(false)}>Cancel</button>
             <button type="submit" name="status" value="Draft" className="admin-secondary-button">Save draft</button>
             <button type="submit" name="status" value="In review" className="admin-secondary-button">Submit for review</button>

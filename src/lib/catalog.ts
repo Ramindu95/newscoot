@@ -5,5 +5,6 @@ export const CATEGORIES: { slug: CategorySlug; name: string }[] = [
   { slug: "sport", name: "Sport" },
   { slug: "business", name: "Business" },
   { slug: "crypto", name: "Crypto" },
+  { slug: "fashion", name: "Fashion" },
   { slug: "blog", name: "Blog" },
 ];

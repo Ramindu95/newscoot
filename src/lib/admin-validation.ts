@@ -8,6 +8,26 @@ export const storyBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("p"), text: z.string().trim().min(1).max(20_000) }),
   z.object({ type: z.literal("quote"), text: z.string().trim().min(1).max(5_000), cite: z.string().trim().max(300).optional() }),
   z.object({ type: z.literal("list"), items: z.array(z.string().trim().min(1).max(1_000)).min(1).max(100) }),
+  z.object({
+    type: z.literal("image"),
+    mediaId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    alt: z.string().trim().max(500).optional(),
+    caption: z.string().trim().max(500).optional(),
+    credit: z.string().trim().max(250).optional(),
+  }),
+  z.object({
+    type: z.literal("table"),
+    caption: z.string().trim().max(300).optional(),
+    headers: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
+    rows: z.array(z.array(z.string().trim().max(1_000)).min(1).max(20)).min(1).max(100),
+  }),
+  z.object({
+    type: z.literal("faq"),
+    items: z.array(z.object({
+      question: z.string().trim().min(1).max(500),
+      answer: z.string().trim().min(1).max(5_000),
+    })).min(1).max(50),
+  }),
 ]);
 
 const sourceSchema = z.object({
@@ -25,7 +45,7 @@ export const storyInputSchema = z.object({
   slug: z.string().trim().min(1).max(180).regex(slugPattern).optional(),
   title: z.string().trim().min(1).max(180),
   dek: z.string().trim().max(500).default(""),
-  body: z.array(storyBlockSchema).max(300).default([]),
+  body: z.array(storyBlockSchema).max(800).default([]),
   sectionSlug: z.string().trim().regex(slugPattern).nullable().default(null),
   authorSlug: z.string().trim().regex(slugPattern).nullable().default("editorial-desk"),
   status: z.enum(["draft", "in_review", "published"]).default("draft"),
@@ -47,7 +67,7 @@ export const storyPatchSchema = z.object({
   slug: z.string().trim().min(1).max(180).regex(slugPattern).optional(),
   title: z.string().trim().min(1).max(180).optional(),
   dek: z.string().trim().max(500).optional(),
-  body: z.array(storyBlockSchema).max(300).optional(),
+  body: z.array(storyBlockSchema).max(800).optional(),
   sectionSlug: z.string().trim().regex(slugPattern).nullable().optional(),
   authorSlug: z.string().trim().regex(slugPattern).nullable().optional(),
   status: z.enum(["draft", "in_review", "published"]).optional(),

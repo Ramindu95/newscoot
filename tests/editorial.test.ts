@@ -24,6 +24,7 @@ test("reading time follows the length of the copy", () => {
 test("known sections keep theme colors and new sections get a stable color", () => {
   const color = (sectionAccent("culture") as { "--c"?: string } | undefined)?.["--c"] ?? "";
   assert.equal(sectionAccent("news"), undefined);
+  assert.equal(sectionAccent("fashion"), undefined);
   assert.equal(color, (sectionAccent("culture") as { "--c"?: string })["--c"]);
   assert.match(color, /^#[0-9a-f]{6}$/);
 });

@@ -33,6 +33,13 @@ export function searchDescription(story: Pick<Story, "dek" | "seoDescription">) 
 export function articlePlainText(body: Block[]) {
   return body.map((block) => {
     if (block.type === "list") return block.items.join(" ");
+    if (block.type === "faq") return block.items.map((item) => `${item.question} ${item.answer}`).join(" ");
+    if (block.type === "table") {
+      return [block.caption ?? "", ...block.headers, ...block.rows.flat()].filter(Boolean).join(" ");
+    }
+    if (block.type === "image") {
+      return [block.alt ?? "", block.caption ?? "", block.credit ?? ""].filter(Boolean).join(" ");
+    }
     return block.text;
   }).join("\n\n").trim();
 }

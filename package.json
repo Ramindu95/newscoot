@@ -4,15 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/prepare-cloudflare.mjs && opennextjs-cloudflare build",
+    "build": "node scripts/prepare-cloudflare.mjs && opennextjs-cloudflare build && node scripts/ensure-hyperdrive-local.mjs",
     "start": "next start",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:admin:create": "tsx scripts/create-admin.ts",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "preview": "node scripts/ensure-hyperdrive-local.mjs npx opennextjs-cloudflare preview",
     "deploy": "node scripts/deploy-cloudflare.mjs",
+    "cf:upload": "node scripts/ensure-hyperdrive-local.mjs npx opennextjs-cloudflare deploy",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
   },
   "dependencies": {
