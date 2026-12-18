@@ -1,27 +1,9 @@
 import AdSlot from "./AdSlot";
 import StoryImage from "./StoryImage";
+import { headings, Toc } from "./ArticleBlocks";
 import { slugify, type Block } from "@/lib/data";
 
-export function headings(body: Block[]) {
-  return body.filter((b): b is Extract<Block, { type: "h2" }> => b.type === "h2").map((b) => ({ id: slugify(b.text), text: b.text }));
-}
-
-export function Toc({ body }: { body: Block[] }) {
-  const items = headings(body);
-  if (items.length < 3) return null;
-  return (
-    <nav className="toc" aria-label="In this article">
-      <strong>In this article</strong>
-      <ol>
-        {items.map((h) => (
-          <li key={h.id}>
-            <a href={`#${h.id}`}>{h.text}</a>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
-}
+export { headings, Toc };
 
 function midArticleAdIndexes(body: Block[]) {
   const headingIndexes = body.flatMap((block, index) => (block.type === "h2" ? [index] : []));

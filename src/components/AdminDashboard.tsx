@@ -6,7 +6,7 @@ import {
   FiActivity, FiArrowUpRight, FiCheck, FiChevronDown, FiClock, FiEdit3,
   FiEye, FiFileText, FiImage, FiLayers, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2, FiX,
 } from "react-icons/fi";
-import ArticleBody, { Toc } from "@/components/ArticleBody";
+import ArticleBlocks, { Toc } from "@/components/ArticleBlocks";
 import ThemeToggle from "@/components/ThemeToggle";
 import { discoveryChecks } from "@/lib/discoverability";
 import type { Block } from "@/lib/data";
@@ -1159,7 +1159,7 @@ export default function AdminDashboard() {
                 )}
                 <Toc body={previewBody} />
                 {previewBody.length ? (
-                  <ArticleBody body={previewBody} showAds={false} />
+                  <ArticleBlocks body={previewBody} />
                 ) : (
                   <p className="story-preview-empty">Paste your long-form template on the left. Headings, tables, FAQ, and media markers will preview here.</p>
                 )}
