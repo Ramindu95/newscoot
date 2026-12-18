@@ -23,6 +23,15 @@ function configId(parsed) {
   return match?.[0];
 }
 
+function localConnectionString() {
+  return (
+    process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE?.trim()
+    || process.env.DATABASE_URL?.trim()
+    || process.env.SUPABASE_DIRECT_URL?.trim()
+    || ""
+  );
+}
+
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const binding = config.hyperdrive?.find((item) => item.binding === "HYPERDRIVE");
 let id = process.env.HYPERDRIVE_ID?.trim();
@@ -62,6 +71,18 @@ if (!id) {
   }
 }
 
-config.hyperdrive = [{ binding: "HYPERDRIVE", id }];
+// OpenNext deploy calls getPlatformProxy and requires a local string whenever Hyperdrive is bound.
+// Production still uses the Hyperdrive id; this value is only for the build machine.
+const local = localConnectionString()
+  || (workersCi ? "postgresql://postgres:postgres@127.0.0.1:5432/postgres" : "");
+
+const hyperdrive = { binding: "HYPERDRIVE", id };
+if (local) hyperdrive.localConnectionString = local;
+config.hyperdrive = [hyperdrive];
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+
+if (local) {
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = local;
+}
+
 console.log("Cloudflare Hyperdrive binding is set.");
