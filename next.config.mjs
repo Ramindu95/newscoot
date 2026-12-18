@@ -17,6 +17,8 @@ if (process.env.NODE_ENV === "production") {
 const nextConfig = {
   poweredByHeader: false,
   images: {
+    // Cloudflare OpenNext fetches local /api/media URLs from ASSETS, which 404s.
+    unoptimized: true,
     qualities: [70],
     localPatterns: [{ pathname: "/api/media/**" }],
   },
