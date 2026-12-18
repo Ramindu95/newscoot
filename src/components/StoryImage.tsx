@@ -12,5 +12,18 @@ export default function StoryImage({
   sizes: string;
 }) {
   if (!src) return null;
-  return <Image className="story-image" src={src} alt={alt} fill sizes={sizes} priority={priority} quality={70} />;
+  // Cloudflare's /_next/image handler fetches local /api/media URLs from ASSETS, which 404s.
+  // Serve the Worker media route directly so published story photos show up.
+  return (
+    <Image
+      className="story-image"
+      src={src}
+      alt={alt}
+      fill
+      sizes={sizes}
+      priority={priority}
+      quality={70}
+      unoptimized
+    />
+  );
 }
