@@ -73,8 +73,7 @@ if (!id) {
 
 // OpenNext deploy calls getPlatformProxy and requires a local string whenever Hyperdrive is bound.
 // Production still uses the Hyperdrive id; this value is only for the build machine.
-const local = localConnectionString()
-  || (workersCi ? "postgresql://postgres:postgres@127.0.0.1:5432/postgres" : "");
+const local = localConnectionString() || "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 
 const hyperdrive = { binding: "HYPERDRIVE", id };
 if (local) hyperdrive.localConnectionString = local;
