@@ -54,6 +54,9 @@ const detailSelect = `SELECT s.slug, s.section_slug AS category, sec.name AS cat
                        LEFT JOIN authors a ON a.slug = s.author_slug
                        LEFT JOIN media_assets m ON m.id = s.image_id`;
 
+/** Hyperdrive skips cache for queries that call now(), so Publish shows up immediately. */
+const publishedOnly = "s.status = 'published' AND now() IS NOT NULL";
+
 function toIso(value: Date | string | null): string {
   if (!value) return new Date(0).toISOString();
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -93,7 +96,7 @@ const loadStories = unstable_cache(
     const values: string[] = [];
     const categoryFilter = category ? (values.push(category), "AND s.section_slug = $1") : "";
     const result = await query<StoryRow>(
-      `${listSelect} WHERE s.status = 'published' ${categoryFilter}
+      `${listSelect} WHERE ${publishedOnly} ${categoryFilter}
        ORDER BY s.published_at DESC NULLS LAST, s.slug ASC`,
       values,
     );
@@ -109,7 +112,7 @@ export function getStories(category?: string): Promise<Story[]> {
 
 const loadStory = unstable_cache(
   async (slug: string) => {
-    const result = await query<StoryRow>(`${detailSelect} WHERE s.slug = $1 AND s.status = 'published'`, [slug]);
+    const result = await query<StoryRow>(`${detailSelect} WHERE s.slug = $1 AND ${publishedOnly}`, [slug]);
     return result.rows[0] ? mapStory(result.rows[0], true) : null;
   },
   ["published-story"],
@@ -130,7 +133,7 @@ export async function recordStoryView(slug: string) {
 export async function getMostRead(limit = 5): Promise<Story[]> {
   const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 50);
   const result = await query<StoryRow>(
-    `${listSelect} WHERE s.status = 'published'
+    `${listSelect} WHERE ${publishedOnly}
      ORDER BY CASE WHEN s.home_slot = 'most_read' THEN 0 ELSE 1 END,
               CASE WHEN s.home_slot = 'most_read' THEN s.published_at END DESC NULLS LAST,
               s.views DESC, s.published_at DESC NULLS LAST
@@ -143,7 +146,7 @@ export async function getMostRead(limit = 5): Promise<Story[]> {
 const loadDeveloping = unstable_cache(
   async () => {
     const result = await query<StoryRow>(
-      `${listSelect} WHERE s.status = 'published' AND s.developing = true
+      `${listSelect} WHERE ${publishedOnly} AND s.developing = true
        ORDER BY s.updated_at DESC LIMIT 1`,
     );
     return result.rows[0] ? mapStory(result.rows[0], false) : null;
@@ -160,7 +163,7 @@ const loadRelated = unstable_cache(
   async (slug: string, category: string, tags: string[], limit: number) => {
     const result = await query<StoryRow>(
       `${listSelect}
-       WHERE s.status = 'published'
+       WHERE ${publishedOnly}
          AND s.slug <> $1
          AND (s.section_slug = $2 OR s.tags && $3::text[])
        ORDER BY (
@@ -189,7 +192,7 @@ const loadAdjacent = unstable_cache(
                 lag(slug) OVER (ORDER BY published_at DESC NULLS LAST, slug ASC) AS next_slug,
                 lead(slug) OVER (ORDER BY published_at DESC NULLS LAST, slug ASC) AS prev_slug
          FROM stories
-         WHERE status = 'published' AND section_slug = $1
+         WHERE status = 'published' AND section_slug = $1 AND now() IS NOT NULL
        )
        SELECT next_slug, prev_slug FROM ordered WHERE slug = $2`,
       [category, slug],
@@ -235,7 +238,7 @@ const loadTags = unstable_cache(
     const result = await query<{ story_slug: string; tag: string }>(
       `SELECT s.slug AS story_slug, tag
        FROM stories s CROSS JOIN LATERAL unnest(s.tags) AS tag
-       WHERE s.status = 'published'`,
+       WHERE ${publishedOnly}`,
     );
     return groupStoryTags(result.rows.map((row) => ({ storySlug: row.story_slug, tag: row.tag })));
   },
@@ -252,7 +255,7 @@ export async function getStoriesByTag(tagSlug: string): Promise<{ name: string; 
   const match = tags.find((tag) => tag.slug === tagSlug);
   if (!match) return null;
   const result = await query<StoryRow>(
-    `${listSelect} WHERE s.status = 'published' AND s.tags && $1::text[]
+    `${listSelect} WHERE ${publishedOnly} AND s.tags && $1::text[]
      ORDER BY s.published_at DESC NULLS LAST`,
     [match.names],
   );
@@ -278,7 +281,7 @@ export async function getAuthor(slug: string): Promise<Author | undefined> {
 
 export async function getStoriesByAuthor(slug: string): Promise<Story[]> {
   const result = await query<StoryRow>(
-    `${listSelect} WHERE s.status = 'published' AND s.author_slug = $1
+    `${listSelect} WHERE ${publishedOnly} AND s.author_slug = $1
      ORDER BY s.published_at DESC NULLS LAST`,
     [slug],
   );
@@ -291,7 +294,7 @@ export async function searchStories(searchText: string): Promise<Story[]> {
   try {
     const result = await query<StoryRow>(
       `${listSelect}
-       WHERE s.status = 'published' AND s.search_vector @@ websearch_to_tsquery('english', $1)
+       WHERE ${publishedOnly} AND s.search_vector @@ websearch_to_tsquery('english', $1)
        ORDER BY ts_rank(s.search_vector, websearch_to_tsquery('english', $1)) DESC,
                 s.published_at DESC NULLS LAST
        LIMIT 50`,
