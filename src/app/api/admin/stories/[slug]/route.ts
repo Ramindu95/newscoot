@@ -39,8 +39,13 @@ function databaseError(error: unknown) {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   if (code === "23505") return NextResponse.json({ error: "A story with that slug already exists." }, { status: 409 });
   if (code === "23503") return NextResponse.json({ error: "The selected section, author, or image does not exist." }, { status: 422 });
-  console.error("Admin story API failed", error);
-  return NextResponse.json({ error: "Unable to update story." }, { status: 500 });
+  const message = error instanceof Error ? error.message : "Unable to update story.";
+  console.error("Admin story API failed", message);
+  return NextResponse.json({
+    error: message.includes("terminated") || message.includes("timeout") || message.includes("ECONN")
+      ? "The database connection dropped while saving. Try Publish again."
+      : "Unable to update story.",
+  }, { status: 500 });
 }
 
 export async function GET(request: Request, { params }: RouteProps) {
@@ -83,14 +88,14 @@ export async function PATCH(request: Request, { params }: RouteProps) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid story data.", issues: parsed.error.issues }, { status: 400 });
   const changes = parsed.data;
   if (changes.body) changes.readTime = readTimeFromBlocks(changes.body);
-  if (changes.tags) {
-    const preparedTags = await prepareStoryTags(changes.tags);
-    if (!preparedTags.ok) return NextResponse.json({ error: preparedTags.error }, { status: 400 });
-    changes.tags = preparedTags.tags;
-  }
   if (!Object.keys(changes).length) return NextResponse.json({ error: "No changes supplied." }, { status: 400 });
 
   try {
+    if (changes.tags) {
+      const preparedTags = await prepareStoryTags(changes.tags);
+      if (!preparedTags.ok) return NextResponse.json({ error: preparedTags.error }, { status: 400 });
+      changes.tags = preparedTags.tags;
+    }
     const existing = await query<{ published_at: Date | null; section_slug: string | null; status: string }>(
       "SELECT published_at, section_slug, status FROM stories WHERE slug = $1",
       [slug],

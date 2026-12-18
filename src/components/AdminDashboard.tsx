@@ -98,8 +98,14 @@ function fromApiStory(story: ApiStory): AdminStory {
 
 async function adminRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error ?? `Request failed (${response.status}).`);
+  const payload = await response.json().catch(() => ({} as { error?: string }));
+  if (!response.ok) {
+    throw new Error(
+      typeof payload.error === "string" && payload.error
+        ? payload.error
+        : `Request failed (${response.status}). Try again in a moment.`,
+    );
+  }
   return payload as T;
 }
 
