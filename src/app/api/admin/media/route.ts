@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   const altText = String(form.get("altText") ?? "").trim().slice(0, 500);
   const credit = String(form.get("credit") ?? "").trim().slice(0, 250);
   const caption = String(form.get("caption") ?? "").trim().slice(0, 500);
-  const objectKey = mediaStorageConfigured() ? mediaObjectKey(file.type) : null;
+  const objectKey = (await mediaStorageConfigured()) ? mediaObjectKey(file.type) : null;
   try {
     if (objectKey) await uploadMediaObject(objectKey, content, file.type);
     const result = await query(

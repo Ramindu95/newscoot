@@ -1,4 +1,7 @@
 const bucket = "newscoot-images";
+const defaultProjectUrl = "https://rjibxebqmeglxwktgtka.supabase.co";
+
+type WorkerEnv = { SUPABASE_SECRET_KEY?: string; SUPABASE_URL?: string };
 
 const extensions: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -8,26 +11,46 @@ const extensions: Record<string, string> = {
   "image/gif": "gif",
 };
 
-export function supabaseProjectUrl() {
-  return (process.env.SUPABASE_URL || "https://rjibxebqmeglxwktgtka.supabase.co").replace(/\/$/, "");
+function onCloudflareWorkers() {
+  return globalThis.navigator?.userAgent === "Cloudflare-Workers";
 }
 
-export function mediaStorageConfigured() {
-  return Boolean(process.env.SUPABASE_SECRET_KEY?.trim());
+async function storageConfig() {
+  let projectUrl = process.env.SUPABASE_URL?.trim();
+  let secret = process.env.SUPABASE_SECRET_KEY?.trim();
+  if (onCloudflareWorkers()) {
+    try {
+      const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+      const { env } = await getCloudflareContext({ async: true });
+      const bindings = env as WorkerEnv;
+      projectUrl = bindings.SUPABASE_URL?.trim() || projectUrl;
+      secret = bindings.SUPABASE_SECRET_KEY?.trim() || secret;
+    } catch (error) {
+      console.error("Cloudflare storage binding was not available", error instanceof Error ? error.message : "unknown error");
+    }
+  }
+  return {
+    projectUrl: (projectUrl || defaultProjectUrl).replace(/\/$/, ""),
+    secret: secret || undefined,
+  };
+}
+
+export function supabaseProjectUrl() {
+  return (process.env.SUPABASE_URL || defaultProjectUrl).replace(/\/$/, "");
+}
+
+export async function mediaStorageConfigured() {
+  const { secret } = await storageConfig();
+  return Boolean(secret);
 }
 
 export function mediaObjectKey(mime: string, id = crypto.randomUUID()) {
   return `media/${id}.${extensions[mime] ?? "img"}`;
 }
 
-function storageSecret() {
-  const secret = process.env.SUPABASE_SECRET_KEY?.trim();
-  return secret || undefined;
-}
-
-function objectUrl(key: string) {
+function objectUrl(projectUrl: string, key: string) {
   const path = key.split("/").map((part) => encodeURIComponent(part)).join("/");
-  return `${supabaseProjectUrl()}/storage/v1/object/${bucket}/${path}`;
+  return `${projectUrl}/storage/v1/object/${bucket}/${path}`;
 }
 
 function storageHeaders(secret: string, mime?: string) {
@@ -39,24 +62,25 @@ function storageHeaders(secret: string, mime?: string) {
 }
 
 export async function uploadMediaObject(key: string, bytes: Uint8Array, mime: string) {
-  const secret = storageSecret();
+  const { projectUrl, secret } = await storageConfig();
   if (!secret) return false;
-  const response = await fetch(objectUrl(key), {
+  const response = await fetch(objectUrl(projectUrl, key), {
     method: "POST",
     headers: { ...storageHeaders(secret, mime), "x-upsert": "true", "cache-control": "public, max-age=86400" },
     body: Buffer.from(bytes),
   });
   if (!response.ok) {
-    console.error("Supabase image upload failed", response.status);
+    const detail = await response.text().catch(() => "");
+    console.error("Supabase image upload failed", response.status, detail.slice(0, 300));
     throw new Error("Image storage rejected the upload.");
   }
   return true;
 }
 
 export async function readMediaObject(key: string) {
-  const secret = storageSecret();
+  const { projectUrl, secret } = await storageConfig();
   if (!secret) throw new Error("SUPABASE_SECRET_KEY is required to read an image from storage.");
-  const response = await fetch(objectUrl(key), { headers: storageHeaders(secret) });
+  const response = await fetch(objectUrl(projectUrl, key), { headers: storageHeaders(secret) });
   if (response.status === 400 || response.status === 404) return null;
   if (!response.ok) {
     console.error("Supabase image read failed", response.status);
@@ -66,9 +90,9 @@ export async function readMediaObject(key: string) {
 }
 
 export async function deleteMediaObject(key: string) {
-  const secret = storageSecret();
+  const { projectUrl, secret } = await storageConfig();
   if (!secret) return;
-  const response = await fetch(objectUrl(key), { method: "DELETE", headers: storageHeaders(secret) });
+  const response = await fetch(objectUrl(projectUrl, key), { method: "DELETE", headers: storageHeaders(secret) });
   if (!response.ok && response.status !== 404) console.error("Supabase image delete failed", response.status);
 }
 
