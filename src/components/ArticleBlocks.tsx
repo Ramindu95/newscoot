@@ -50,13 +50,19 @@ export default function ArticleBlocks({
               {b.cite && <cite>{b.cite}</cite>}
             </blockquote>
           )}
-          {b.type === "list" && (
+          {b.type === "list" && (b.ordered ? (
+            <ol>
+              {b.items.map((it) => (
+                <li key={it}><InlineText text={it} /></li>
+              ))}
+            </ol>
+          ) : (
             <ul>
               {b.items.map((it) => (
                 <li key={it}><InlineText text={it} /></li>
               ))}
             </ul>
-          )}
+          ))}
           {b.type === "image" && b.mediaId > 0 && (
             <figure className="inline-art">
               <div className="art has-image">

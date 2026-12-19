@@ -11,7 +11,7 @@ export type Block =
   | { type: "h2"; text: string }
   | { type: "p"; text: string }
   | { type: "quote"; text: string; cite?: string }
-  | { type: "list"; items: string[] }
+  | { type: "list"; items: string[]; ordered?: boolean }
   | { type: "image"; mediaId: number; alt?: string; caption?: string; credit?: string }
   | { type: "table"; caption?: string; headers: string[]; rows: string[][] }
   | { type: "faq"; items: FaqItem[] };

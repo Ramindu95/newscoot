@@ -7,7 +7,7 @@ export const storyBlockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("h2"), text: z.string().trim().min(1).max(300) }),
   z.object({ type: z.literal("p"), text: z.string().trim().min(1).max(20_000) }),
   z.object({ type: z.literal("quote"), text: z.string().trim().min(1).max(5_000), cite: z.string().trim().max(300).optional() }),
-  z.object({ type: z.literal("list"), items: z.array(z.string().trim().min(1).max(1_000)).min(1).max(100) }),
+  z.object({ type: z.literal("list"), items: z.array(z.string().trim().min(1).max(1_000)).min(1).max(100), ordered: z.boolean().optional() }),
   z.object({
     type: z.literal("image"),
     mediaId: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
