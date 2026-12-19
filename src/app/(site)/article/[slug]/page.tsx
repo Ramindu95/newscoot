@@ -7,14 +7,17 @@ import CategoryLabel from "@/components/CategoryLabel";
 import ReadingProgress from "@/components/ReadingProgress";
 import ShareButtons from "@/components/ShareButtons";
 import StoryCard from "@/components/StoryCard";
+import AuthorBox from "@/components/AuthorBox";
 import Comments from "@/components/Comments";
+import ReportingNote from "@/components/ReportingNote";
 import MostRead from "@/components/MostRead";
 import Newsletter from "@/components/Newsletter";
 import StoryImage from "@/components/StoryImage";
 import {
   formatDate, formatTime, slugify,
 } from "@/lib/data";
-import { getAdjacent, getAuthor, getRelated, getStory } from "@/lib/public-data";
+import { getAdjacent, getAuthor, getRelated, getStoriesByAuthor, getStory } from "@/lib/public-data";
+import { authorProfile } from "@/lib/authors";
 import { articleDiscoverability } from "@/lib/discoverability";
 import { sectionAccent } from "@/lib/sections";
 import { SITE } from "@/lib/site";
@@ -27,7 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const story = await getStory(slug);
   if (!story) return {};
-  const author = await getAuthor(story.authorSlug);
+  const found = await getAuthor(story.authorSlug);
+  const author = found ? authorProfile(found) : undefined;
   const discovery = articleDiscoverability(story, author, SITE);
   const image = story.imageUrl ? [{ url: story.imageUrl, alt: story.imageAlt || story.title }] : undefined;
   return {
@@ -67,11 +71,14 @@ export default async function ArticlePage({ params }: Props) {
   const story = await getStory(slug);
   if (!story) notFound();
   const sectionLabel = story.categoryName || story.category;
-  const [author, related, adjacent] = await Promise.all([
+  const [found, related, adjacent, byAuthor] = await Promise.all([
     getAuthor(story.authorSlug),
     getRelated(story, 3),
     getAdjacent(story),
+    getStoriesByAuthor(story.authorSlug),
   ]);
+  const author = found ? authorProfile(found) : undefined;
+  const moreByAuthor = byAuthor.filter((s) => s.slug !== story.slug && !related.some((r) => r.slug === s.slug)).slice(0, 3);
   const discovery = articleDiscoverability(story, author, SITE);
   const url = discovery.url;
 
@@ -84,12 +91,8 @@ export default async function ArticlePage({ params }: Props) {
         <Link href="/">Home</Link>
         <span aria-hidden="true">/</span>
         <Link href={`/${story.category}`}>{sectionLabel}</Link>
-        {story.tags[0] && (
-          <>
-            <span aria-hidden="true">/</span>
-            <Link href={`/tag/${slugify(story.tags[0])}`}>{story.tags[0]}</Link>
-          </>
-        )}
+        <span aria-hidden="true">/</span>
+        <span className="crumb-current" aria-current="page">{story.title}</span>
       </nav>
 
       <div className="article-layout">
@@ -101,7 +104,7 @@ export default async function ArticlePage({ params }: Props) {
           <div className="byline">
             {author && (
               <>
-                By <Link href={`/author/${author.slug}`}>{author.name}</Link> –{" "}
+                By <Link href={author.url}>{author.name}</Link>{author.role ? `, ${author.role}` : ""} –{" "}
               </>
             )}
             Published <time dateTime={story.publishedAt}>{formatDate(story.publishedAt)}, {formatTime(story.publishedAt)} UTC</time>
@@ -137,33 +140,37 @@ export default async function ArticlePage({ params }: Props) {
           <AdSlot size="leaderboard" />
           <Toc body={story.body} />
           <ArticleBody body={story.body} adAfter={Math.min(2, story.body.length - 1)} />
-          <Newsletter />
 
-      {story.aiAssisted && (
-        <p className="note">
-          This article was drafted with AI assistance and was reviewed, fact-checked and edited by a person before
-          publication. See our <Link href="/editorial-policy">editorial policy</Link>.
-        </p>
-      )}
+          {story.sources && story.sources.length > 0 && (
+            <section className="sources" aria-labelledby="sources-title">
+              <h2 id="sources-title">Sources</h2>
+              <ol>
+                {story.sources.map((s) => (
+                  <li key={s.url}>
+                    <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> – {s.publisher}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
 
-      {story.sources && story.sources.length > 0 && (
-        <section className="sources" aria-labelledby="sources-title">
-          <h2 id="sources-title">Sources</h2>
-          <ol>
-            {story.sources.map((s) => (
-              <li key={s.url}>
-                <a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> – {s.publisher}
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+          <ReportingNote
+            sourceCount={story.sources?.length ?? 0}
+            aiAssisted={story.aiAssisted ?? false}
+            publishedAt={story.publishedAt}
+            updatedAt={story.updatedAt}
+            authorName={author?.name ?? story.authorName ?? "the editorial desk"}
+          />
+
+          {author && <AuthorBox author={author} moreStories={moreByAuthor} totalStories={byAuthor.length} />}
 
           <div className="tags" aria-label="Tags">
             {story.tags.map((t) => (
               <Link key={t} href={`/tag/${slugify(t)}`}>{t}</Link>
             ))}
           </div>
+
+          <Newsletter />
 
           <Comments storySlug={story.slug} />
 

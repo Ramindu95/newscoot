@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   FiActivity, FiArrowUpRight, FiCheck, FiChevronDown, FiClock, FiEdit3,
-  FiBold, FiEye, FiFileText, FiImage, FiItalic, FiLayers, FiLink, FiMail, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2,
+  FiBold, FiEye, FiFileText, FiImage, FiItalic, FiLayers, FiLink, FiMail, FiPlus, FiUsers, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2,
   FiUnderline, FiX,
 } from "react-icons/fi";
 import ArticleBlocks, { Toc } from "@/components/ArticleBlocks";
@@ -61,9 +61,10 @@ type AdminStory = {
 };
 type SourceDraft = { title: string; publisher: string; url: string };
 type LiveDraft = { at: string; text: string };
-type View = "Overview" | "Stories" | "Review queue" | "Sections" | "Tags" | "Media" | "Messages" | "Settings";
+type View = "Overview" | "Stories" | "Review queue" | "Sections" | "Tags" | "Media" | "Authors" | "Messages" | "Settings";
 type TagRecord = { slug: string; name: string; storyCount: number };
 type ContactMessage = { id: string; email: string; subject: string; message: string; is_read: boolean; created_at: string };
+type AuthorRecord = { slug: string; name: string; bio: string; role: string; expertise: string; story_count: number };
 type AuthState = "checking" | "signed-out" | "signed-in" | "reader" | "error";
 type MediaEntry = { id: string; filename: string; mime_type: string; alt_text: string; credit: string; caption: string; used_by_stories: number };
 type AdminUser = { id: string; email: string; name: string; role: "admin" | "editor" };
@@ -233,6 +234,9 @@ export default function AdminDashboard() {
   const [sections, setSections] = useState<AdminSection[]>([]);
   const [mediaRecords, setMediaRecords] = useState<MediaEntry[]>([]);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
+  const [authorRecords, setAuthorRecords] = useState<AuthorRecord[]>([]);
+  const [authorDraft, setAuthorDraft] = useState<AuthorRecord | null>(null);
+  const [authorBusy, setAuthorBusy] = useState(false);
   const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
@@ -391,6 +395,41 @@ export default function AdminDashboard() {
     }
   }
 
+  async function loadAuthors() {
+    const payload = await adminRequest<{ authors: AuthorRecord[] }>("/api/admin/authors");
+    setAuthorRecords(payload.authors);
+  }
+
+  async function saveAuthor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!authorDraft) return;
+    setAuthorBusy(true);
+    try {
+      const payload = await adminRequest<{ author: AuthorRecord }>("/api/admin/authors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(authorDraft.slug ? { slug: authorDraft.slug } : {}),
+          name: authorDraft.name.trim(),
+          bio: authorDraft.bio.trim(),
+          role: authorDraft.role.trim(),
+          expertise: authorDraft.expertise.trim(),
+        }),
+      });
+      setAuthorRecords((current) => {
+        const rest = current.filter((entry) => entry.slug !== payload.author.slug);
+        return [...rest, payload.author].sort((a, b) => a.name.localeCompare(b.name));
+      });
+      setAuthorDraft(null);
+      setNotice("Author profile saved.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to save author.");
+    } finally {
+      setAuthorBusy(false);
+      window.setTimeout(() => setNotice(""), 4000);
+    }
+  }
+
   async function loadMessages() {
     const payload = await adminRequest<{ messages: ContactMessage[] }>("/api/admin/messages");
     setMessages(payload.messages);
@@ -446,6 +485,9 @@ export default function AdminDashboard() {
     setActiveView(view);
     if (view === "Media") {
       loadMedia().catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Unable to load media."));
+    }
+    if (view === "Authors") {
+      loadAuthors().catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Unable to load authors."));
     }
     if (view === "Messages") {
       loadMessages().catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Unable to load messages."));
@@ -746,7 +788,7 @@ export default function AdminDashboard() {
         await adminRequest("/api/admin/authors", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slug: authorSlug, name: author.trim(), bio: `${author.trim()} writes for newscoot.` }),
+          body: JSON.stringify({ slug: authorSlug, name: author.trim() }),
         });
       }
 
@@ -894,6 +936,7 @@ export default function AdminDashboard() {
     { label: "Sections", icon: FiLayers, count: sections.length },
     { label: "Tags", icon: FiTag, count: catalog.length },
     { label: "Media", icon: FiImage },
+    { label: "Authors", icon: FiUsers },
     { label: "Messages", icon: FiMail, count: messages.filter((entry) => !entry.is_read).length || undefined },
   ];
 
@@ -982,6 +1025,35 @@ export default function AdminDashboard() {
                 <button type="submit" className="admin-primary-button" disabled={passwordBusy}>{passwordBusy ? "Saving…" : "Update password"}</button>
               </form>
               {!isAdmin && <p className="admin-footnote">Editors can write and publish stories. Section changes and article deletion are limited to admin accounts.</p>}
+            </section>
+          ) : activeView === "Authors" ? (
+            <section className="admin-section-view">
+              <div className="admin-page-heading"><div><span className="admin-eyebrow">PEOPLE</span><h1>Authors</h1><p>Profiles shown on every article and on each author page. A clear role, biography and expertise help readers and search engines trust the byline.</p></div><button type="button" className="admin-primary-button" onClick={() => setAuthorDraft({ slug: "", name: "", bio: "", role: "", expertise: "", story_count: 0 })}><FiPlus aria-hidden="true" />New author</button></div>
+              {authorDraft && (
+                <form className="admin-panel author-editor" onSubmit={saveAuthor}>
+                  <div className="admin-panel-heading"><div><span className="admin-eyebrow">PROFILE</span><h2>{authorDraft.slug ? `Edit ${authorDraft.name}` : "New author"}</h2></div></div>
+                  <label className="admin-field"><span>Name</span><input required maxLength={100} value={authorDraft.name} onChange={(event) => setAuthorDraft({ ...authorDraft, name: event.target.value })} placeholder="Full name as it appears in the byline" /></label>
+                  <label className="admin-field"><span>Role</span><input maxLength={120} value={authorDraft.role} onChange={(event) => setAuthorDraft({ ...authorDraft, role: event.target.value })} placeholder="e.g. Senior Business Reporter" /></label>
+                  <label className="admin-field"><span>Biography</span><textarea rows={5} maxLength={1000} value={authorDraft.bio} onChange={(event) => setAuthorDraft({ ...authorDraft, bio: event.target.value })} placeholder="2–4 sentences: background, experience and what they cover" /></label>
+                  <label className="admin-field"><span>Expertise and reporting background</span><input maxLength={400} value={authorDraft.expertise} onChange={(event) => setAuthorDraft({ ...authorDraft, expertise: event.target.value })} placeholder="Comma separated, e.g. Markets, Cryptocurrency, Fintech" /></label>
+                  <div className="message-actions">
+                    <button type="submit" className="admin-primary-button" disabled={authorBusy || !authorDraft.name.trim()}>{authorBusy ? "Saving…" : "Save profile"}</button>
+                    <button type="button" className="admin-secondary-button" onClick={() => setAuthorDraft(null)}>Cancel</button>
+                    {authorDraft.slug && <a className="admin-secondary-button" href={`/author/${authorDraft.slug}`} target="_blank" rel="noreferrer">View public profile</a>}
+                  </div>
+                </form>
+              )}
+              <section className="admin-panel stories-panel">
+                <div className="admin-panel-heading"><div><span className="admin-eyebrow">BYLINES</span><h2>All authors</h2></div><div className="admin-filter-label">{authorRecords.length} authors</div></div>
+                {authorRecords.length ? <div className="message-list">{authorRecords.map((item) => (
+                  <div className="message-row" key={item.slug}>
+                    <button type="button" className="message-head" onClick={() => setAuthorDraft({ ...item })}>
+                      <strong>{item.name}{item.role ? ` · ${item.role}` : ""}</strong>
+                      <small>{item.story_count} {item.story_count === 1 ? "story" : "stories"} · {item.bio ? "Has biography" : "No biography yet"}{item.expertise ? ` · ${item.expertise}` : ""}</small>
+                    </button>
+                  </div>
+                ))}</div> : <p className="admin-empty">No authors yet. Add one, or type a new byline when writing a story.</p>}
+              </section>
             </section>
           ) : activeView === "Messages" ? (
             <section className="admin-section-view">

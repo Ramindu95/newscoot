@@ -104,7 +104,7 @@ nav.tabs a[aria-current="page"] { background: var(--ink); color: var(--bg); bord
 .cat i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 .flag { display: inline-block; margin-left: 10px; padding: 1px 10px; border-radius: 999px; background: var(--flag); color: var(--flag-ink); font: 700 12px var(--display); }
 
-.lead h1 { font: 800 clamp(28px, 4.2vw, 44px) / 1.08 var(--display); letter-spacing: -0.025em; margin: 10px 0 12px; }
+.lead h1, .lead .lead-title { font: 800 clamp(28px, 4.2vw, 44px) / 1.08 var(--display); letter-spacing: -0.025em; margin: 10px 0 12px; }
 .lead p { margin: 0; color: var(--muted); max-width: 62ch; }
 .meta { margin-top: 14px; font: 500 14px var(--display); color: var(--muted); }
 
@@ -1064,3 +1064,40 @@ a.admin-primary-button { text-decoration: none; }
 .message-body p { margin: 0 0 12px; color: var(--admin-ink); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .message-actions a { text-decoration: none; }
+
+.section-header { padding: 24px 0 0; }
+.section-header .crumbs { margin-bottom: 4px; }
+.section-intro { max-width: 70ch; margin: 0; font: 500 17px / 1.5 var(--display); }
+.lead .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.crumbs { flex-wrap: wrap; min-width: 0; }
+.crumb-current { max-width: 42ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.reporting-note { margin: 28px 0; padding: 18px 20px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+.reporting-note h2 { margin: 0 0 8px; font: 800 18px var(--display); }
+.reporting-note ul { margin: 0; padding-left: 20px; font: 500 14.5px / 1.55 var(--display); color: var(--muted); }
+.reporting-note li { margin-bottom: 4px; }
+.reporting-note a { color: var(--ink); }
+.author-box { margin: 28px 0; padding: 22px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); }
+.author-box-head { display: flex; gap: 14px; align-items: center; }
+.author-box-avatar { flex: 0 0 56px; width: 56px; height: 56px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: var(--bg); font: 800 18px var(--display); }
+.author-box-kicker { color: var(--muted); font: 700 11px var(--display); letter-spacing: .08em; text-transform: uppercase; }
+.author-box h2 { margin: 2px 0 0; font: 800 22px / 1.15 var(--display); }
+.author-box h2 a { color: var(--ink); text-decoration: none; }
+.author-box-role { margin: 2px 0 0; color: var(--muted); font: 600 14px var(--display); }
+.author-box-bio { margin: 14px 0 0; font-size: 16px; line-height: 1.6; }
+.author-box-expertise { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font: 600 13px var(--display); color: var(--muted); }
+.author-box-expertise ul, .author-profile-expertise { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.author-box-expertise li, .author-profile-expertise li { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 12px var(--display); }
+.author-box-more { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.author-box-more h3 { margin: 0 0 8px; font: 700 15px var(--display); }
+.author-box-more ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.author-box-more li { display: flex; justify-content: space-between; gap: 12px; font: 600 15px / 1.35 var(--display); }
+.author-box-more li a { color: var(--ink); text-decoration: none; }
+.author-box-more li a:hover { text-decoration: underline; }
+.author-box-more time { flex: 0 0 auto; color: var(--muted); font-size: 13px; font-weight: 500; }
+.author-box-link { display: inline-block; margin-top: 14px; color: var(--ink); font: 700 14px var(--display); }
+.author-profile { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 8px; }
+.author-profile .author-box-avatar { flex-basis: 72px; width: 72px; height: 72px; font-size: 24px; }
+.author-profile-role { margin: 0 0 10px; color: var(--muted); font: 600 16px var(--display); }
+.author-profile-expertise { margin: 12px 0 0; }
+.author-editor { display: grid; gap: 12px; margin-bottom: 16px; }
+.author-editor textarea { width: 100%; resize: vertical; font: inherit; }

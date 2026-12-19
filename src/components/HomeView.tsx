@@ -5,19 +5,31 @@ import MostRead from "./MostRead";
 import Newsletter from "./Newsletter";
 import StoryCard from "./StoryCard";
 import StoryImage from "./StoryImage";
-import { authorInitials, formatRelativeTime, formatTime } from "@/lib/data";
+import { authorInitials, formatDate, formatRelativeTime, formatTime } from "@/lib/data";
 import { arrangeHome } from "@/lib/home";
 import { getStories } from "@/lib/public-data";
 import { sectionAccent } from "@/lib/sections";
 
-export default async function HomeView({ category, sectionName }: { category?: string; sectionName?: string }) {
+export default async function HomeView({ category, sectionName, sectionIntro }: { category?: string; sectionName?: string; sectionIntro?: string }) {
   const stories = await getStories(category);
   const todaySource = category ? await getStories() : stories;
   const { lead, secondary, latest, today } = arrangeHome(stories, todaySource, { respectSlots: !category });
+  const LeadHeading = category ? "h2" : "h1";
 
   return (
     <main>
-      <section className="hero" aria-label="Top stories">
+      {category && sectionName && (
+        <header className="section-header">
+          <nav className="crumbs" aria-label="Breadcrumb">
+            <Link href="/">Home</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{sectionName}</span>
+          </nav>
+          <h1 className="page-title">{sectionName}</h1>
+          {sectionIntro && <p className="muted section-intro">{sectionIntro}</p>}
+        </header>
+      )}
+      <section className="hero" aria-label={category ? `Featured ${sectionName ?? ""} stories` : "Featured stories"}>
         {lead ? (
           <Link className={`lead c-${lead.category}`} href={`/article/${lead.slug}`} style={sectionAccent(lead.category)}>
             <div className={`art ${lead.imageUrl ? "has-image" : ""}`}>
@@ -25,10 +37,12 @@ export default async function HomeView({ category, sectionName }: { category?: s
             </div>
             <div className="body">
               <CategoryLabel category={lead.category} name={lead.categoryName} developing={lead.developing} />
-              <h1>{lead.title}</h1>
+              <LeadHeading className="lead-title">{lead.title}</LeadHeading>
               <p>{lead.dek}</p>
               <div className="meta">
-                Updated {formatTime(lead.updatedAt ?? lead.publishedAt)} UTC – {lead.readTime}
+                {(lead.authorName || lead.authorSlug) && <span>By {lead.authorName || lead.authorSlug}</span>}
+                <time dateTime={lead.publishedAt}>{formatDate(lead.publishedAt)}, {formatTime(lead.publishedAt)} UTC</time>
+                <span>{lead.readTime}</span>
               </div>
             </div>
           </Link>
@@ -42,7 +56,7 @@ export default async function HomeView({ category, sectionName }: { category?: s
             return (
             <Link className={`secondary-story c-${story.category}`} href={`/article/${story.slug}`} key={story.slug} style={sectionAccent(story.category)}>
               <div className={`secondary-art art ${story.imageUrl ? "has-image" : ""}`}>
-                <StoryImage src={story.imageUrl} alt={story.imageAlt || story.title} sizes="112px" />
+                <StoryImage src={story.imageUrl} alt={story.imageAlt || story.title} sizes="(max-width: 860px) 112px, 140px" />
               </div>
               <div>
                 <CategoryLabel category={story.category} name={story.categoryName} />

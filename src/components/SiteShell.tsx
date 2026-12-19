@@ -8,7 +8,7 @@ import ScrollMasthead from "@/components/ScrollMasthead";
 import SectionTabs from "@/components/SectionTabs";
 import ThemeToggle from "@/components/ThemeToggle";
 import { siteDiscoverability } from "@/lib/discoverability";
-import { getSections } from "@/lib/public-data";
+import { getPublicSections } from "@/lib/public-data";
 import { SITE } from "@/lib/site";
 
 function databaseFailure(error: unknown) {
@@ -19,7 +19,7 @@ function databaseFailure(error: unknown) {
 export default async function SiteShell({ children }: { children: React.ReactNode }) {
   let sections;
   try {
-    sections = await getSections();
+    sections = await getPublicSections();
   } catch (error) {
     const message = databaseFailure(error);
     console.error("Database query failed", message);

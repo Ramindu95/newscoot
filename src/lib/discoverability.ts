@@ -1,4 +1,5 @@
 import type { Block, Source, Story } from "@/lib/data";
+import { authorPersonSchema, type AuthorProfile } from "@/lib/authors";
 import { stripInlineFormat } from "@/lib/inline-format";
 
 export type DiscoveryCheck = {
@@ -19,7 +20,7 @@ type DiscoveryFields = {
   imageAlt?: string | null;
 };
 
-type SiteIdentity = { name: string; url: string };
+type SiteIdentity = { name: string; url: string; contactEmail?: string };
 
 const filled = (value: string | null | undefined) => value?.trim() || "";
 
@@ -94,7 +95,7 @@ export function discoveryChecks(input: DiscoveryFields): DiscoveryCheck[] {
 
 export function articleDiscoverability(
   story: Story,
-  author: { name: string; slug: string } | null | undefined,
+  author: AuthorProfile | null | undefined,
   site: SiteIdentity,
 ) {
   const url = `${site.url}/article/${story.slug}`;
@@ -126,11 +127,7 @@ export function articleDiscoverability(
     articleSection: section,
     mainEntityOfPage: { "@type": "WebPage", "@id": url },
     url,
-    author: {
-      "@type": "Person",
-      name: authorName,
-      ...(author ? { url: `${site.url}/author/${author.slug}` } : {}),
-    },
+    author: author ? authorPersonSchema(author, site.url) : { "@type": "Organization", name: authorName },
     publisher: { "@id": `${site.url}/#organization` },
     speakable: { "@type": "SpeakableSpecification", cssSelector: ["h1", ".dek"] },
   };
@@ -181,6 +178,13 @@ export function siteDiscoverability(site: SiteIdentity) {
         url: site.url,
         logo: { "@type": "ImageObject", url: `${site.url}/favicon.svg` },
         publishingPrinciples: `${site.url}/editorial-policy`,
+        ethicsPolicy: `${site.url}/editorial-policy`,
+        correctionsPolicy: `${site.url}/editorial-policy`,
+        verificationFactCheckingPolicy: `${site.url}/editorial-policy`,
+        ...(site.contactEmail ? {
+          email: site.contactEmail,
+          contactPoint: { "@type": "ContactPoint", contactType: "editorial", email: site.contactEmail, url: `${site.url}/contact` },
+        } : {}),
       },
       {
         "@type": "WebSite",

@@ -45,6 +45,7 @@ In GitHub → Settings → Secrets and variables → Actions, add:
 | `SUPABASE_DIRECT_URL` | Supabase direct URI, used to create Hyperdrive |
 | `NEXT_PUBLIC_SITE_URL` | Public site URL, such as `https://newscoot.your-domain.com` |
 | `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site and where contact-form messages are emailed (default `info@newscoot.com`) |
+| `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` | Optional Search Console and Bing verification codes (set as build variables) |
 | `HYPERDRIVE_ID` | Optional. Leave empty on the first deploy; the action creates a Hyperdrive named `newscoot` and you can save its id afterwards |
 
 The action migrates the database, stores `DATABASE_URL` as a Worker secret, connects Hyperdrive to Supabase, and deploys the Worker named `newscoot`. Pull requests run the tests and typecheck only.

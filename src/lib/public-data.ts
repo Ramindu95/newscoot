@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import { headers } from "next/headers";
 import { query } from "@/lib/db";
 import { type Author, type Block, type LiveUpdate, type Source, type Story } from "@/lib/data";
+import { parseExpertise } from "@/lib/authors";
 import { groupStoryTags } from "@/lib/taxonomy";
 import { isHomeSlot } from "@/lib/home";
 
@@ -216,17 +217,26 @@ export async function getAdjacent(story: Pick<Story, "slug" | "category">): Prom
 
 const loadSections = unstable_cache(
   async () => {
-    const result = await query<{ slug: string; name: string }>(
-      "SELECT slug, name FROM sections ORDER BY sort_order, name",
+    const result = await query<{ slug: string; name: string; story_count: number }>(
+      `SELECT sec.slug, sec.name, count(s.slug)::int AS story_count
+       FROM sections sec
+       LEFT JOIN stories s ON s.section_slug = sec.slug AND ${publishedOnly}
+       GROUP BY sec.slug, sec.name, sec.sort_order
+       ORDER BY sec.sort_order, sec.name`,
     );
-    return result.rows;
+    return result.rows.map((row) => ({ slug: row.slug, name: row.name, storyCount: Number(row.story_count) }));
   },
-  ["sections"],
-  { revalidate: 60, tags: ["sections"] },
+  ["sections-with-counts"],
+  { revalidate: 60, tags: ["sections", "stories"] },
 );
 
 export function getSections() {
   return loadSections();
+}
+
+/** Sections with at least one published story: the ones readers and search engines should see. */
+export async function getPublicSections() {
+  return (await loadSections()).filter((section) => section.storyCount > 0);
 }
 
 export async function getSection(slug: string) {
@@ -264,8 +274,18 @@ export async function getStoriesByTag(tagSlug: string): Promise<{ name: string; 
 
 const loadAuthors = unstable_cache(
   async () => {
-    const result = await query<Author>("SELECT slug, name, bio FROM authors ORDER BY name");
-    return result.rows;
+    // to_jsonb keeps this working on databases that have not added the role/expertise columns yet.
+    const result = await query<{ slug: string; name: string; bio: string; role: string | null; expertise: string | null }>(
+      `SELECT slug, name, bio, to_jsonb(a) ->> 'role' AS role, to_jsonb(a) ->> 'expertise' AS expertise
+       FROM authors a ORDER BY name`,
+    );
+    return result.rows.map((row): Author => ({
+      slug: row.slug,
+      name: row.name,
+      bio: row.bio,
+      role: row.role?.trim() || "",
+      expertise: parseExpertise(row.expertise),
+    }));
   },
   ["authors"],
   { revalidate: 60, tags: ["stories"] },

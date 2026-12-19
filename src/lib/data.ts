@@ -20,7 +20,7 @@ export type Source = { title: string; publisher: string; url: string };
 
 export type LiveUpdate = { at: string; text: string };
 
-export type Author = { slug: string; name: string; bio: string };
+export type Author = { slug: string; name: string; bio: string; role?: string; expertise?: string[] };
 
 export type Story = {
   slug: string;

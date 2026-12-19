@@ -18,7 +18,7 @@ export function arrangeHome<T extends Slotted>(stories: T[], todaySource: T[], o
   const secondary: T[] = [];
   for (const wanted of ["side", "auto"] as const) {
     for (const story of stories) {
-      if (secondary.length >= 2) break;
+      if (secondary.length >= 3) break;
       if (slotOf(story) === wanted && !placed.has(story.slug)) {
         secondary.push(story);
         placed.add(story.slug);

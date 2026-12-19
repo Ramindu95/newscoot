@@ -10,6 +10,7 @@ import { adsEnabledFromValue } from "../src/lib/site-settings";
 import type { Story } from "../src/lib/data";
 import { readTimeFromBlocks } from "../src/lib/read-time";
 import { sectionAccent } from "../src/lib/sections";
+import { authorProfile } from "../src/lib/authors";
 
 test("a status-only edit does not refill empty story fields", () => {
   assert.deepEqual(storyPatchSchema.parse({ status: "published" }), { status: "published" });
@@ -77,8 +78,8 @@ test("the homepage does not repeat the lead or the secondary stories in Latest",
   const stories = ["a", "b", "c", "d", "e"].map((slug) => ({ slug }));
   const arranged = arrangeHome(stories, stories);
   assert.equal(arranged.lead?.slug, "a");
-  assert.deepEqual(arranged.secondary.map((story) => story.slug), ["b", "c"]);
-  assert.deepEqual(arranged.latest.map((story) => story.slug), ["d", "e"]);
+  assert.deepEqual(arranged.secondary.map((story) => story.slug), ["b", "c", "d"]);
+  assert.deepEqual(arranged.latest.map((story) => story.slug), ["e"]);
   assert.deepEqual(arranged.today.map((story) => story.slug), ["b", "c", "d", "e"]);
 });
 
@@ -93,13 +94,13 @@ test("a pinned homepage place overrides the automatic order", () => {
   ];
   const arranged = arrangeHome(stories, stories);
   assert.equal(arranged.lead?.slug, "feature");
-  assert.deepEqual(arranged.secondary.map((story) => story.slug), ["rail", "new"]);
+  assert.deepEqual(arranged.secondary.map((story) => story.slug), ["rail", "new", "older"]);
   assert.equal(arranged.today[0]?.slug, "bulletin");
   assert.equal(arranged.today.some((story) => story.slug === "ranked"), false);
-  assert.deepEqual(arranged.latest.map((story) => story.slug), ["older"]);
+  assert.deepEqual(arranged.latest.map((story) => story.slug), []);
   const ignored = arrangeHome(stories, stories, { respectSlots: false });
   assert.equal(ignored.lead?.slug, "new");
-  assert.deepEqual(ignored.secondary.map((story) => story.slug), ["feature", "rail"]);
+  assert.deepEqual(ignored.secondary.map((story) => story.slug), ["feature", "rail", "bulletin"]);
 });
 
 test("every story can be found from its headline, answer, author, and sources", () => {
@@ -124,7 +125,8 @@ test("every story can be found from its headline, answer, author, and sources", 
   assert.equal(searchTitle(story), "What a rate decision means for savings");
   assert.equal(searchTitle({ ...story, seoTitle: undefined }), story.title);
   assert.equal(searchDescription({ ...story, seoDescription: "  " }), story.dek);
-  const graph = articleDiscoverability(story, { name: "Editorial Desk", slug: "editorial-desk" }, { name: "dailykeeper", url: "https://dailykeeper.test" });
+  const desk = authorProfile({ slug: "editorial-desk", name: "Editorial Desk", bio: "The dailykeeper editorial desk." });
+  const graph = articleDiscoverability(story, desk, { name: "dailykeeper", url: "https://dailykeeper.test" });
   const article = graph.graph["@graph"][0] as { headline: string; alternativeHeadline: string; citation: { url: string }[]; speakable: { cssSelector: string[] } };
   assert.equal(graph.title, "What a rate decision means for savings");
   assert.equal(article.headline, story.title);
