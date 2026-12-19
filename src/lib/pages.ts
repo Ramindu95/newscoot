@@ -20,11 +20,10 @@ export const STATIC_PAGES: Record<string, { title: string; description: string; 
     body: EDITORIAL_BODY,
   },
   contact: {
-    title: "Contact",
-    description: `Contact ${SITE.name}.`,
+    title: "Contact Us",
+    description: `Contact ${SITE.name}: send us a message about stories, corrections, advertising or partnerships.`,
     body: [
-      { type: "p", text: `For tips, corrections, advertising or any other enquiry, email ${SITE.contactEmail}.` },
-      { type: "p", text: "We aim to reply within a few working days." },
+      { type: "p", text: "Have a question, a correction, a story tip or a partnership idea? Send us a message using the form below, or email us directly. We read every message and aim to reply within a few working days." },
     ],
   },
   privacy: {

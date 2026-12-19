@@ -1,4 +1,4 @@
-type Message = { to: string; subject: string; text: string };
+type Message = { to: string; subject: string; text: string; replyTo?: string };
 
 export async function sendTransactionalEmail(message: Message): Promise<"sent" | "unconfigured"> {
   const host = process.env.SMTP_HOST;
@@ -17,6 +17,7 @@ export async function sendTransactionalEmail(message: Message): Promise<"sent" |
   await transport.sendMail({
     from: process.env.SMTP_FROM ?? "newscoot <no-reply@localhost>",
     to: message.to,
+    replyTo: message.replyTo,
     subject: message.subject,
     text: message.text,
   });

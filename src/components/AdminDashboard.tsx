@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   FiActivity, FiArrowUpRight, FiCheck, FiChevronDown, FiClock, FiEdit3,
-  FiBold, FiEye, FiFileText, FiImage, FiItalic, FiLayers, FiLink, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2,
+  FiBold, FiEye, FiFileText, FiImage, FiItalic, FiLayers, FiLink, FiMail, FiPlus, FiSearch, FiSettings, FiTag, FiTrendingUp, FiTrash2,
   FiUnderline, FiX,
 } from "react-icons/fi";
 import ArticleBlocks, { Toc } from "@/components/ArticleBlocks";
@@ -61,8 +61,9 @@ type AdminStory = {
 };
 type SourceDraft = { title: string; publisher: string; url: string };
 type LiveDraft = { at: string; text: string };
-type View = "Overview" | "Stories" | "Review queue" | "Sections" | "Tags" | "Media" | "Settings";
+type View = "Overview" | "Stories" | "Review queue" | "Sections" | "Tags" | "Media" | "Messages" | "Settings";
 type TagRecord = { slug: string; name: string; storyCount: number };
+type ContactMessage = { id: string; email: string; subject: string; message: string; is_read: boolean; created_at: string };
 type AuthState = "checking" | "signed-out" | "signed-in" | "reader" | "error";
 type MediaEntry = { id: string; filename: string; mime_type: string; alt_text: string; credit: string; caption: string; used_by_stories: number };
 type AdminUser = { id: string; email: string; name: string; role: "admin" | "editor" };
@@ -231,6 +232,8 @@ export default function AdminDashboard() {
   const [records, setRecords] = useState<AdminStory[]>([]);
   const [sections, setSections] = useState<AdminSection[]>([]);
   const [mediaRecords, setMediaRecords] = useState<MediaEntry[]>([]);
+  const [messages, setMessages] = useState<ContactMessage[]>([]);
+  const [openMessageId, setOpenMessageId] = useState<string | null>(null);
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [activeView, setActiveView] = useState<View>("Overview");
@@ -342,6 +345,8 @@ export default function AdminDashboard() {
     setRecords(storyPayload.stories.map(fromApiStory));
     setSections(sectionPayload.sections.map(({ slug, name, story_count }) => ({ slug, name, storyCount: story_count })));
     setCatalog(tagPayload.tags);
+    // Non-fatal: the unread badge simply stays empty if messages cannot load.
+    loadMessages().catch(() => undefined);
   }
 
   useEffect(() => {
@@ -386,6 +391,44 @@ export default function AdminDashboard() {
     }
   }
 
+  async function loadMessages() {
+    const payload = await adminRequest<{ messages: ContactMessage[] }>("/api/admin/messages");
+    setMessages(payload.messages);
+  }
+
+  async function setMessageRead(item: ContactMessage, read: boolean) {
+    setMessages((current) => current.map((entry) => (entry.id === item.id ? { ...entry, is_read: read } : entry)));
+    try {
+      await adminRequest(`/api/admin/messages/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ read }),
+      });
+    } catch (error) {
+      setMessages((current) => current.map((entry) => (entry.id === item.id ? { ...entry, is_read: item.is_read } : entry)));
+      setNotice(error instanceof Error ? error.message : "Unable to update message.");
+      window.setTimeout(() => setNotice(""), 3000);
+    }
+  }
+
+  function toggleMessage(item: ContactMessage) {
+    const opening = openMessageId !== item.id;
+    setOpenMessageId(opening ? item.id : null);
+    if (opening && !item.is_read) void setMessageRead(item, true);
+  }
+
+  async function deleteMessage(item: ContactMessage) {
+    if (!window.confirm(`Delete the message "${item.subject}" from ${item.email}?`)) return;
+    try {
+      await adminRequest(`/api/admin/messages/${item.id}`, { method: "DELETE" });
+      setMessages((current) => current.filter((entry) => entry.id !== item.id));
+      setNotice("Message deleted.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Unable to delete message.");
+    }
+    window.setTimeout(() => setNotice(""), 3000);
+  }
+
   async function deleteMedia(item: MediaEntry) {
     const warning = item.used_by_stories ? ` This image is used by ${item.used_by_stories} story/stories and those stories will lose the image.` : "";
     if (!window.confirm(`Delete ${item.filename}?${warning}`)) return;
@@ -403,6 +446,9 @@ export default function AdminDashboard() {
     setActiveView(view);
     if (view === "Media") {
       loadMedia().catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Unable to load media."));
+    }
+    if (view === "Messages") {
+      loadMessages().catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Unable to load messages."));
     }
   }
 
@@ -848,6 +894,7 @@ export default function AdminDashboard() {
     { label: "Sections", icon: FiLayers, count: sections.length },
     { label: "Tags", icon: FiTag, count: catalog.length },
     { label: "Media", icon: FiImage },
+    { label: "Messages", icon: FiMail, count: messages.filter((entry) => !entry.is_read).length || undefined },
   ];
 
   if (authState === "checking") {
@@ -935,6 +982,31 @@ export default function AdminDashboard() {
                 <button type="submit" className="admin-primary-button" disabled={passwordBusy}>{passwordBusy ? "Saving…" : "Update password"}</button>
               </form>
               {!isAdmin && <p className="admin-footnote">Editors can write and publish stories. Section changes and article deletion are limited to admin accounts.</p>}
+            </section>
+          ) : activeView === "Messages" ? (
+            <section className="admin-section-view">
+              <div className="admin-page-heading"><div><span className="admin-eyebrow">INBOX</span><h1>Messages</h1><p>Messages sent through the Contact page. Reply from your own email app.</p></div></div>
+              <section className="admin-panel stories-panel">
+                <div className="admin-panel-heading"><div><span className="admin-eyebrow">CONTACT FORM</span><h2>Received messages</h2></div><div className="admin-filter-label">{messages.filter((entry) => !entry.is_read).length} unread · {messages.length} total</div></div>
+                {messages.length ? <div className="message-list">{messages.map((item) => (
+                  <div className={`message-row ${item.is_read ? "" : "unread"}`} key={item.id}>
+                    <button type="button" className="message-head" onClick={() => toggleMessage(item)} aria-expanded={openMessageId === item.id}>
+                      <strong>{item.subject}</strong>
+                      <small>{item.email} · {dateLabel(item.created_at)}</small>
+                    </button>
+                    {openMessageId === item.id && (
+                      <div className="message-body">
+                        <p>{item.message}</p>
+                        <div className="message-actions">
+                          <a className="admin-primary-button" href={`mailto:${item.email}?subject=${encodeURIComponent(`Re: ${item.subject}`)}`}>Reply by email</a>
+                          <button type="button" className="admin-secondary-button" onClick={() => { void setMessageRead(item, false); setOpenMessageId(null); }}>Mark unread</button>
+                          <button type="button" className="admin-icon-button" onClick={() => { void deleteMessage(item); }} aria-label="Delete message" title="Delete message"><FiTrash2 /></button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}</div> : <p className="admin-empty">No messages yet.</p>}
+              </section>
             </section>
           ) : activeView === "Media" ? (
             <section className="admin-section-view">

@@ -44,7 +44,7 @@ In GitHub → Settings → Secrets and variables → Actions, add:
 | `DATABASE_URL` | Supabase session pooler URI, port 5432 |
 | `SUPABASE_DIRECT_URL` | Supabase direct URI, used to create Hyperdrive |
 | `NEXT_PUBLIC_SITE_URL` | Public site URL, such as `https://newscoot.your-domain.com` |
-| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site |
+| `NEXT_PUBLIC_CONTACT_EMAIL` | Contact address shown on the site and where contact-form messages are emailed (default `info@newscoot.com`) |
 | `HYPERDRIVE_ID` | Optional. Leave empty on the first deploy; the action creates a Hyperdrive named `newscoot` and you can save its id afterwards |
 
 The action migrates the database, stores `DATABASE_URL` as a Worker secret, connects Hyperdrive to Supabase, and deploys the Worker named `newscoot`. Pull requests run the tests and typecheck only.
@@ -73,7 +73,7 @@ Prefer the GitHub Action as the deploy path. If you also use Cloudflare Workers 
 | `/tag/[tag]`, `/author/[author]` | Topic and author pages |
 | `/search?q=` | Search |
 | `/admin` | Protected editorial workspace for stories, sections and media |
-| `/about` `/editorial-policy` `/contact` `/privacy` `/terms` | Static pages (starter text: edit, and have Privacy and Terms reviewed) |
+| `/about` `/editorial-policy` `/contact` `/privacy` `/terms` | Static pages (`/contact` has a message form that saves to `contact_messages` and emails the contact address when SMTP is set) |
 | `/feed.xml`, `/sitemap.xml`, `/robots.txt`, `/ads.txt` | RSS, SEO and ad basics |
 
 Site-wide: Developing strip, dark/light toggle (saved), cookie-consent banner
